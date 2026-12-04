@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dage">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AQW Infos</title>
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem("theme") || "dage"; } catch {}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 6v11M8.5 9.5h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </span>
+      <div class="brand-text">
+        <h1>AQW Infos</h1>
+        <p id="char-line">Nenhuma captura carregada</p>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="Seções">
+      <span class="nav-label">Personagem</span>
+      <button class="nav-item active" data-tab="highlights">
+        <svg viewBox="0 0 24 24"><path d="m12 3 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7L12 3Z"/></svg>
+        <span>Destaques</span>
+      </button>
+      <button class="nav-item" data-tab="items">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        <span>Itens</span>
+      </button>
+      <button class="nav-item" data-tab="reputation">
+        <svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
+        <span>Reputação</span>
+      </button>
+      <button class="nav-item" data-tab="badges">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="m8.5 13-1.5 8 5-3 5 3-1.5-8"/></svg>
+        <span>Conquistas</span>
+      </button>
+      <button class="nav-item" data-tab="history">
+        <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+        <span>Histórico</span>
+      </button>
+      <span class="nav-label">Farm</span>
+      <button class="nav-item" data-tab="farm">
+        <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
+        <span>Farm ao vivo</span><span id="farm-dot" class="dot"></span>
+      </button>
+      <button class="nav-item" data-tab="planner">
+        <svg viewBox="0 0 24 24"><path d="M9 4H5v4h4V4ZM19 16h-4v4h4v-4ZM9 16H5v4h4v-4Z"/><path d="M7 8v8M9 6h6a2 2 0 0 1 2 2v8"/></svg>
+        <span>Planejador</span>
+      </button>
+      <button class="nav-item" data-tab="dailies">
+        <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M9 15l2 2 4-4"/></svg>
+        <span>Dailies</span>
+      </button>
+      <button class="nav-item" data-tab="gear">
+        <svg viewBox="0 0 24 24"><path d="m14.5 4 5.5 5.5-9 9L5.5 13l9-9ZM4 20l3-3"/></svg>
+        <span>Equipamento</span>
+      </button>
+      <button class="nav-item" data-tab="cleanup">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+        <span>Limpeza</span>
+      </button>
+      <button class="nav-item" data-tab="seasonal">
+        <svg viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/></svg>
+        <span>Sazonais</span>
+      </button>
+      <span class="nav-label">Ferramentas</span>
+      <button class="nav-item" data-tab="wiki">
+        <svg viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5c-.8 0-1.5-.7-1.5-1.5v-13ZM20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5v-13Z"/></svg>
+        <span>Wiki</span>
+      </button>
+      <button class="nav-item" data-tab="capture">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5 12a7 7 0 0 1 14 0M2 12a10 10 0 0 1 20 0"/></svg>
+        <span>Captura</span><span id="live-dot" class="dot"></span>
+      </button>
+    </nav>
+
+    <div class="side-foot">
+      <label class="field">
+        <span>Captura carregada</span>
+        <select id="capture-select" aria-label="Captura carregada"></select>
+      </label>
+      <button id="capture-btn" class="btn btn-accent">Iniciar captura</button>
+      <label class="field">
+        <span>Tema</span>
+        <select id="theme-select" aria-label="Tema">
+          <option value="dage">Dage of Evil — Legion</option>
+          <option value="nulgath">Nulgath — Archfiend</option>
+          <option value="drakath">Drakath — Chaos</option>
+          <option value="artix">Artix — Paladin (claro)</option>
+        </select>
+      </label>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <div class="main-col">
+    <header class="pagehead">
+      <button class="menu-btn" id="menu-btn" aria-label="Abrir menu">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div>
+        <h2 id="page-title">Destaques</h2>
+        <p id="page-sub" class="muted">O que vale a pena olhar no seu personagem</p>
+      </div>
+    </header>
+
+    <main>
+      <!-- DESTAQUES -->
+      <section id="tab-highlights" class="panel active">
+        <div id="empty-state" class="empty">
+          <h2>Nenhum dado ainda</h2>
+          <p>Abra <b>Captura</b> no menu, clique em <b>Iniciar captura</b> e entre no jogo com seu personagem.</p>
+        </div>
+        <div id="highlights" hidden>
+          <article class="card char-card" id="char-card" hidden>
+            <div class="char-view" id="char-view"><span class="muted">Carregando o visual...</span></div>
+            <div class="char-info">
+              <h3 id="char-name"></h3>
+              <p id="char-meta" class="muted"></p>
+              <ul id="char-set" class="char-set"></ul>
+              <p class="muted char-foot">Visual do CharPage público (o set salvo no último logout).
+                <button class="link-btn" id="char-refresh">Atualizar</button>
+                <a class="link-btn" id="char-download" hidden>Baixar imagem</a></p>
+            </div>
+          </article>
+          <div class="stats" id="stats"></div>
+          <div class="grid">
+            <article class="card wide">
+              <header><h3>Equipamentos com boost</h3><span class="hint">Bônus de dano, gold, XP e reputação</span></header>
+              <div id="h-boosted" class="list"></div>
+            </article>
+            <article class="card">
+              <header><h3>Itens de casa com quest</h3><span class="hint">Clique neles dentro da sua casa</span></header>
+              <div id="h-house" class="list"></div>
+            </article>
+            <article class="card">
+              <header><h3>Recursos no limite</h3><span class="hint">O que você farmar disso agora se perde</span></header>
+              <div id="h-cap" class="list"></div>
+            </article>
+            <article class="card">
+              <header><h3>Classes para upar</h3><span class="hint">Abaixo do rank 10</span></header>
+              <div id="h-classes" class="list"></div>
+            </article>
+            <article class="card">
+              <header><h3>Raros e sazonais</h3><span class="hint">Itens que podem não voltar mais</span></header>
+              <div id="h-rares" class="list"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ITENS -->
+      <section id="tab-items" class="panel">
+        <div class="filters">
+          <input id="f-search" type="search" placeholder="Buscar item, descrição...">
+          <div class="chips" id="f-sections"></div>
+          <select id="f-type"><option value="">Todos os tipos</option></select>
+          <label class="toggle"><input type="checkbox" id="f-boost"> Com boost</label>
+          <label class="toggle"><input type="checkbox" id="f-rare"> Raros</label>
+          <label class="toggle"><input type="checkbox" id="f-ac"> AC</label>
+          <label class="toggle"><input type="checkbox" id="f-member"> Member</label>
+        </div>
+        <div class="table-wrap">
+          <table id="items-table">
+            <thead>
+              <tr>
+                <th data-sort="name">Item</th>
+                <th data-sort="type">Tipo</th>
+                <th data-sort="section">Onde</th>
+                <th data-sort="rarity">Raridade</th>
+                <th data-sort="topBoost">Boost</th>
+                <th data-sort="qty" class="num">Qtd</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <button id="items-more" class="btn more-btn" hidden></button>
+          <p id="items-count" class="muted"></p>
+        </div>
+      </section>
+
+      <!-- CONQUISTAS -->
+      <section id="tab-badges" class="panel">
+        <div class="badges-head">
+          <p id="badges-line" class="muted">Carregue uma captura para ver as conquistas do personagem.</p>
+          <div class="badges-actions">
+            <div class="lang-toggle" id="badges-lang" role="group" aria-label="Idioma das descrições">
+              <button data-lang="pt">PT</button><button data-lang="en">EN</button>
+            </div>
+            <button id="badges-refresh" class="btn" hidden>Atualizar do CharPage</button>
+          </div>
+        </div>
+        <div id="badges"></div>
+        <div class="missing-head">
+          <button id="badges-missing-btn" class="btn" hidden>Ver as conquistas que faltam</button>
+          <span id="badges-missing-line" class="muted"></span>
+        </div>
+        <div id="badges-missing"></div>
+      </section>
+
+      <!-- REPUTAÇÃO -->
+      <section id="tab-reputation" class="panel">
+        <div class="stats" id="rep-stats"></div>
+        <div class="filters">
+          <input id="rep-search" type="search" placeholder="Buscar facção...">
+          <label class="toggle"><input type="checkbox" id="rep-todo"> Só abaixo do rank 10</label>
+        </div>
+        <div id="rep-list" class="rep-list"></div>
+      </section>
+
+      <!-- HISTÓRICO -->
+      <section id="tab-history" class="panel">
+        <div class="card">
+          <div class="history-pick">
+            <label class="field"><span>De</span><select id="hist-a"></select></label>
+            <span class="arrow">→</span>
+            <label class="field"><span>Para</span><select id="hist-b"></select></label>
+            <button class="btn btn-accent" id="hist-go">Comparar</button>
+          </div>
+        </div>
+        <div id="hist-out" class="hist-out"></div>
+      </section>
+
+      <!-- FARM AO VIVO -->
+      <section id="tab-farm" class="panel">
+        <div class="farm-top">
+          <p id="farm-line" class="muted"></p>
+          <button id="farm-reset" class="btn btn-sm">Zerar contadores</button>
+        </div>
+        <div class="stats" id="farm-stats"></div>
+        <div id="farm-cap" class="warning" hidden></div>
+        <div class="grid">
+          <article class="card">
+            <header><h3>Quests em andamento</h3><span class="hint">Quantidades das quests aceitas</span></header>
+            <div id="farm-quests" class="list"></div>
+          </article>
+          <article class="card">
+            <header><h3>Itens ganhos</h3><span class="hint">Por hora e quanto você tem agora</span></header>
+            <div id="farm-items" class="list"></div>
+          </article>
+          <article class="card">
+            <header><h3>Quests concluídas</h3><span class="hint" id="farm-qph"></span></header>
+            <div id="farm-done" class="list"></div>
+          </article>
+          <article class="card">
+            <header><h3>Acontecendo agora</h3><span class="hint">Drops e entregas</span></header>
+            <ul class="log" id="farm-feed"></ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- PLANEJADOR -->
+      <section id="tab-planner" class="panel">
+        <form class="wiki-search" id="plan-form" autocomplete="off">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v4h4V4ZM19 16h-4v4h4v-4ZM9 16H5v4h4v-4Z"/><path d="M7 8v8M9 6h6a2 2 0 0 1 2 2v8"/></svg>
+          <input id="plan-q" type="search" placeholder="Item, arma ou classe que você quer (ex.: Legion Revenant)">
+          <button class="btn btn-accent" type="submit">Planejar</button>
+        </form>
+        <div id="plan-out" class="plan-out">
+          <div class="wiki-tip">
+            <b>Como funciona</b>
+            <ul>
+              <li>O app segue a wiki até o fim: merges, a quest que dá o item, as quests anteriores, os itens que precisam estar no inventário e de onde vem cada material.</li>
+              <li><b>O que juntar</b> soma tudo (ex.: 7 merges pedindo 4 Gold Voucher = 28) e diz como conseguir cada um.</li>
+              <li><b>Ordem das quests</b> mostra a sequência; marque as que você já fez e o plano se ajusta.</li>
+              <li>Cada material é comparado com o seu inventário, banco e casa (captura carregada), além de nível e rank de reputação.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- DAILIES -->
+      <section id="tab-dailies" class="panel">
+        <div class="stats" id="reset-stats"></div>
+        <div class="card">
+          <form class="daily-add" id="daily-form" autocomplete="off">
+            <input id="daily-name" type="text" placeholder="Nome da daily/weekly (ex.: Mine Crafting)" required>
+            <select id="daily-freq">
+              <option value="daily">Diária</option>
+              <option value="weekly">Semanal</option>
+              <option value="monthly">Mensal</option>
+            </select>
+            <input id="daily-note" type="text" placeholder="Anotação (mapa, recompensa...)">
+            <button class="btn btn-accent" type="submit">Adicionar</button>
+          </form>
+          <p class="muted small">Dica: abra uma quest na Wiki e use <b>Adicionar às dailies</b>. O reset diário é à meia-noite do horário do servidor (Nova York).
+            Semanais zeram no dia <select id="weekly-day" class="inline-select">
+              <option value="0">domingo</option><option value="1">segunda</option><option value="2">terça</option>
+              <option value="3">quarta</option><option value="4">quinta</option><option value="5">sexta</option><option value="6">sábado</option>
+            </select>.</p>
+        </div>
+        <div id="daily-list" class="daily-list"></div>
+      </section>
+
+      <!-- EQUIPAMENTO -->
+      <section id="tab-gear" class="panel">
+        <p class="muted">Para cada tipo de bônus, o melhor item que você tem em cada espaço do equipamento. Clique num item para ver os detalhes.</p>
+        <div id="gear" class="grid"></div>
+      </section>
+
+      <!-- LIMPEZA -->
+      <section id="tab-cleanup" class="panel">
+        <div class="stats" id="slots"></div>
+        <div class="grid">
+          <article class="card">
+            <header><h3>Duplicados</h3><span class="hint">Mesmo item em mais de um lugar</span></header>
+            <div id="cl-dup" class="list"></div>
+          </article>
+          <article class="card">
+            <header><h3>Recursos parados no banco</h3><span class="hint">Quests só contam o que está no inventário</span></header>
+            <div id="cl-bank" class="list"></div>
+          </article>
+          <article class="card wide">
+            <header><h3>Sem valor de venda</h3><span class="hint">Grátis, não-AC e não-raros: geralmente dá para pegar de novo. Confira antes de vender.</span></header>
+            <div id="cl-zero" class="list"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SAZONAIS -->
+      <section id="tab-seasonal" class="panel">
+        <div class="grid">
+          <article class="card">
+            <header><h3>Eventos deste mês e do próximo</h3><span class="hint" id="ev-hint"></span></header>
+            <div id="ev-list" class="list"></div>
+          </article>
+          <article class="card">
+            <header><h3>Seus itens que não voltam</h3><span class="hint">Raros, sazonais e promocionais na sua conta</span></header>
+            <div id="ev-rares" class="list"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- WIKI -->
+      <section id="tab-wiki" class="panel">
+        <form class="wiki-search" id="wiki-form" autocomplete="off">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="wiki-q" type="search" placeholder="Nome da quest, item, monstro, NPC ou local...">
+          <button class="btn btn-accent" type="submit">Buscar</button>
+        </form>
+        <div class="wiki-index" id="wiki-index"></div>
+        <div class="wiki-layout">
+          <div class="wiki-results" id="wiki-results">
+            <div class="wiki-tip">
+              <b>Dicas</b>
+              <ul>
+                <li>Digite parte do nome: a lista aparece enquanto você digita.</li>
+                <li><b>Enter</b> também tenta o nome exato na wiki (itens, monstros, classes...).</li>
+                <li>Links dentro da página abrem aqui mesmo.</li>
+              </ul>
+            </div>
+          </div>
+          <article class="wiki-page" id="wiki-page">
+            <div class="wiki-placeholder">
+              <h3>AQW Wiki dentro do app</h3>
+              <p class="muted">Busque uma quest para ver o que ela pede, onde dropa cada item e o que dá de recompensa.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- CAPTURA -->
+      <section id="tab-capture" class="panel">
+        <div class="grid">
+          <article class="card">
+            <header><h3>Passo a passo</h3><span class="hint">Funciona com Launcher oficial, Ruffle, Skua, Grimoire...</span></header>
+            <ol class="steps" id="steps"></ol>
+            <div id="cap-warning" class="warning" hidden></div>
+          </article>
+          <article class="card">
+            <header><h3>Atividade</h3><span class="hint" id="clients-line">Nenhum cliente detectado</span></header>
+            <ul class="log" id="log"></ul>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<aside id="drawer" class="drawer" hidden>
+  <button class="drawer-close" id="drawer-close" aria-label="Fechar">×</button>
+  <div id="drawer-body"></div>
+</aside>
+<div id="backdrop" class="backdrop" hidden></div>
+
+<script src="/static/app.js"></script>
+<script src="/static/features.js"></script>
+</body>
+</html>
