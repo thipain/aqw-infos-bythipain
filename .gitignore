@@ -1,0 +1,11 @@
+.venv/
+capturas/
+wiki-cache/
+__pycache__/
+build/
+dist/
+*.spec
+wiki-pack/work.db*
+wiki-pack/*.tmp.db
+wiki-pack/crawl.log
+release/

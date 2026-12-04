@@ -1,0 +1,200 @@
+"""Junta os itens que chegam nas mensagens do servidor e salva em disco."""
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+
+from .farm import FarmTracker
+from .protocol import Message, is_sensitive
+
+# Dados pessoais que chegam no login e nunca vão para o log de debug.
+_PRIVATE_RE = re.compile(r'("(?:strEmail|strIP|sEmail|strPassword|strToken)"\s*:\s*)"[^"]*"')
+# Campos do personagem que valem guardar (nada de conta/e-mail/IP).
+PLAYER_FIELDS = {
+    "intLevel": "level", "intExp": "exp", "intExpToLevel": "expToLevel", "intGold": "gold",
+    "intCoins": "coins", "iBagSlots": "bagSlots", "iBankSlots": "bankSlots",
+    "iHouseSlots": "houseSlots", "iUpgDays": "upgDays", "intDaysPlayed": "daysPlayed",
+}
+
+
+def redact(raw: str) -> str:
+    return _PRIVATE_RE.sub(lambda m: m.group(1) + '"<omitido>"', raw)
+
+SECTIONS = ("inventory", "bank", "house")
+SECTION_LABELS = {"inventory": "Inventário", "bank": "Banco", "house": "Casa"}
+
+
+# Mensagens com itens que não são inventário (drops no chão, ganho de quantidade).
+IGNORED_CMDS = {"dropItem", "addItems", "getDrop", "equipItem", "unequipItem"}
+
+
+def _as_item_list(value: Any) -> list[dict] | None:
+    """Itens chegam como lista [{...}] ou como dict {"ItemID": {...}}."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if (
+        isinstance(value, list)
+        and value
+        and isinstance(value[0], dict)
+        and "ItemID" in value[0]
+        and "sName" in value[0]
+    ):
+        return value
+    return None
+
+
+def _section_for(cmd: str | None, key: str) -> str:
+    c = (cmd or "").lower()
+    k = key.lower()
+    if k.startswith("h") and "item" in k or "house" in c or "house" in k:
+        return "house"
+    if "bank" in c or "bank" in k:
+        return "bank"
+    if "inventory" in c or k == "items":
+        return "inventory"
+    return f"other:{cmd}:{key}"
+
+
+class Collector:
+    def __init__(self, out_dir: Path, on_event: Callable[[str], None] = print) -> None:
+        self.out_dir = out_dir
+        self.on_event = on_event
+        self.character: str | None = None
+        self.sections: dict[str, dict[int, dict]] = {}
+        self.cmds_seen: Counter[str] = Counter()
+        self.factions: list[dict] = []
+        self.player: dict[str, Any] = {}
+        self.farm = FarmTracker(self.item_def)
+        self.started_at = datetime.now()
+        self._debug_file = None
+
+    # ---------- debug ----------
+    def enable_debug_log(self) -> Path:
+        path = self.out_dir / f"debug_{self.started_at:%Y%m%d_%H%M%S}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._debug_file = path.open("a", encoding="utf-8")
+        return path
+
+    def _debug(self, msg: Message) -> None:
+        if not self._debug_file:
+            return
+        # Login (token/senha) nunca é gravado; o resto vai inteiro, com horário.
+        entry = {
+            "ts": datetime.now().strftime("%H:%M:%S.%f")[:-3],
+            "dir": msg.direction, "kind": msg.kind, "cmd": msg.cmd, "z": msg.compressed,
+        }
+        if not is_sensitive(msg):
+            entry["raw"] = redact(msg.raw)
+        self._debug_file.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        self._debug_file.flush()
+
+    # ---------- processamento ----------
+    def handle(self, msg: Message) -> None:
+        self.cmds_seen[f"{msg.direction}:{msg.cmd}"] += 1
+        self._debug(msg)
+        if msg.direction != "in":
+            return
+        self._detect_character(msg)
+        if msg.kind != "json" or not isinstance(msg.data, dict):
+            return
+        o = (msg.data.get("b") or {}).get("o")
+        if not isinstance(o, dict):
+            return
+        try:
+            self.farm.handle(msg.cmd, o)
+        except Exception:
+            pass  # o painel de farm nunca derruba a captura
+        self._read_profile(msg.cmd, o)
+        if msg.cmd in IGNORED_CMDS:
+            return
+        for key, value in o.items():
+            items = _as_item_list(value)
+            if items:
+                self._add_items(_section_for(msg.cmd, key), items, msg.cmd)
+
+    def _read_profile(self, cmd: str | None, o: dict) -> None:
+        if isinstance(o.get("factions"), list):
+            self.factions = [
+                {"id": f.get("FactionID"), "name": f.get("sName"), "rep": int(f.get("iRep") or 0)}
+                for f in o["factions"] if isinstance(f, dict)
+            ]
+            self.on_event(f"Reputação: {len(self.factions)} facções")
+        if cmd == "initUserData" and isinstance(o.get("data"), dict):
+            d = o["data"]
+            if "iBagSlots" not in d:
+                return  # dados públicos de outro jogador no mapa
+            self.player = {v: d[k] for k, v in PLAYER_FIELDS.items() if k in d}
+
+    def item_def(self, item_id: int) -> dict | None:
+        for bucket in self.sections.values():
+            for it in bucket.values():
+                if it.get("ItemID") == item_id:
+                    return it
+        return None
+
+    def inventory_qty(self, item_id: int) -> int | None:
+        for it in self.sections.get("inventory", {}).values():
+            if it.get("ItemID") == item_id:
+                return int(it.get("iQty") or 0)
+        return None
+
+    def _detect_character(self, msg: Message) -> None:
+        if self.character:
+            return
+        # %xt%loginResponse%-1%true%<id>%<nome>%...
+        if msg.kind == "xt" and msg.cmd == "loginResponse" and isinstance(msg.data, list):
+            parts = msg.data
+            if len(parts) > 5 and parts[3].lower() == "true":
+                self._set_character(parts[5])
+        elif msg.kind == "xml" and msg.cmd == "logOK":
+            m = re.search(r"\bn=['\"]([^'\"]+)['\"]", msg.raw)
+            if m:
+                self._set_character(m.group(1))
+
+    def _set_character(self, name: str) -> None:
+        self.character = name
+        self.on_event(f"Personagem detectado: {name}")
+
+    def _add_items(self, section: str, items: list[dict], cmd: str | None) -> None:
+        bucket = self.sections.setdefault(section, {})
+        before = len(bucket)
+        for it in items:
+            key = it.get("CharItemID") or it.get("ItemID")
+            if key is not None:
+                bucket[key] = it
+        added = len(bucket) - before
+        label = SECTION_LABELS.get(section, section)
+        self.on_event(f"{label}: +{added} itens (total {len(bucket)}) via '{cmd}'")
+        self.save()
+
+    # ---------- saída ----------
+    def status(self) -> dict[str, int]:
+        return {s: len(self.sections.get(s, {})) for s in SECTIONS}
+
+    def save(self) -> Path:
+        name = re.sub(r"[^\w\-]", "_", self.character or "desconhecido")
+        path = self.out_dir / name / f"captura_{self.started_at:%Y%m%d_%H%M%S}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "character": self.character,
+            "captured_at": self.started_at.isoformat(timespec="seconds"),
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+            "counts": {s: len(v) for s, v in self.sections.items()},
+            "player": self.player,
+            "factions": self.factions,
+            "sections": {s: list(v.values()) for s, v in self.sections.items()},
+            "cmds_seen": dict(self.cmds_seen),
+        }
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+        return path
+
+    def close(self) -> None:
+        if self._debug_file:
+            self._debug_file.close()
+            self._debug_file = None
