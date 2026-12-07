@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from .analysis import slot_of
 from .farm import FarmTracker
 from .protocol import Message, is_sensitive
 
@@ -68,7 +69,12 @@ class Collector:
         self.cmds_seen: Counter[str] = Counter()
         self.factions: list[dict] = []
         self.player: dict[str, Any] = {}
-        self.farm = FarmTracker(self.item_def)
+        self.uid: int | None = None
+        self.equipped: dict[str, dict] = {}  # espaço (Weapon, Armor, Cape...) -> item equipado agora
+        self.farm = FarmTracker(self.item_def, self.faction_name)
+        self.farm.on_rep = self._add_rep
+        self.farm.on_exp = self._add_exp
+        self.farm.on_level = self._level_up
         self.started_at = datetime.now()
         self._debug_file = None
 
@@ -108,6 +114,8 @@ class Collector:
             self.farm.handle(msg.cmd, o)
         except Exception:
             pass  # o painel de farm nunca derruba a captura
+        if msg.cmd in ("equipItem", "unequipItem"):
+            self._equip(msg.cmd, o)
         self._read_profile(msg.cmd, o)
         if msg.cmd in IGNORED_CMDS:
             return
@@ -129,6 +137,56 @@ class Collector:
                 return  # dados públicos de outro jogador no mapa
             self.player = {v: d[k] for k, v in PLAYER_FIELDS.items() if k in d}
 
+    # ---------- perfil ao vivo (o que muda enquanto você joga) ----------
+    def faction_name(self, fid: int) -> str | None:
+        return next((f["name"] for f in self.factions if f.get("id") is not None and int(f["id"]) == fid), None)
+
+    def _add_rep(self, fid: int, amount: int) -> None:
+        for f in self.factions:
+            if f.get("id") is not None and int(f["id"]) == fid:
+                f["rep"] = int(f.get("rep") or 0) + amount
+                return
+
+    def _add_exp(self, amount: int) -> None:
+        if "exp" in self.player:
+            self.player["exp"] = int(self.player.get("exp") or 0) + amount
+
+    def _level_up(self, o: dict) -> None:
+        if o.get("intLevel") is not None:
+            self.player["level"] = int(o["intLevel"])
+        if o.get("intExpToLevel") is not None:
+            self.player["expToLevel"] = int(o["intExpToLevel"])
+        self.player["exp"] = int(o.get("intExp") or 0)
+
+    def _equip(self, cmd: str, o: dict) -> None:
+        """equipItem/unequipItem chegam de todo mundo no mapa: só o nosso uid conta."""
+        if self.uid is None or str(o.get("uid")) != str(self.uid):
+            return
+        item_id = o.get("ItemID")
+        if cmd == "unequipItem":
+            for k, v in list(self.equipped.items()):
+                if v.get("ItemID") == item_id:
+                    self.equipped[k] = {}
+            return
+        base = self.item_def(item_id) or {}
+        stype = o.get("sType") or base.get("sType") or ""
+        slot = slot_of({"type": stype})
+        if slot:
+            self.equipped[slot] = {"ItemID": item_id, "sName": base.get("sName") or f"Item {item_id}",
+                                   "sType": stype,
+                                   "sMeta": o.get("sMeta") if o.get("sMeta") is not None else base.get("sMeta")}
+
+    def equipped_now(self) -> dict[str, dict]:
+        """O que está equipado: o que o jogo mandou ao trocar ou, antes disso, o bEquip do login."""
+        out: dict[str, dict] = {}
+        for it in self.sections.get("inventory", {}).values():
+            if it.get("bEquip"):
+                slot = slot_of({"type": it.get("sType") or ""})
+                if slot:
+                    out[slot] = it
+        out.update(self.equipped)
+        return {k: v for k, v in out.items() if v}
+
     def item_def(self, item_id: int) -> dict | None:
         for bucket in self.sections.values():
             for it in bucket.values():
@@ -149,6 +207,8 @@ class Collector:
         if msg.kind == "xt" and msg.cmd == "loginResponse" and isinstance(msg.data, list):
             parts = msg.data
             if len(parts) > 5 and parts[3].lower() == "true":
+                if str(parts[4]).isdigit():
+                    self.uid = int(parts[4])
                 self._set_character(parts[5])
         elif msg.kind == "xml" and msg.cmd == "logOK":
             m = re.search(r"\bn=['\"]([^'\"]+)['\"]", msg.raw)

@@ -7,13 +7,19 @@ Nada é enviado ao servidor e a senha nunca passa pelo app.
 > Aviso: os Termos da Artix (6.2) proíbem software que colete dados do jogo.
 > A escuta passiva não é visível ao servidor, mas o uso é por sua conta.
 
-## Instalação (uma vez)
-1. Instale o Npcap: https://npcap.com (deixe marcado "WinPcap API-compatible mode" e **desmarcado**
+## Instalação (uma vez por PC)
+1. Instale o Python 3.10 ou mais novo: https://www.python.org/downloads/ (marque "Add python.exe to PATH").
+2. Instale o Npcap: https://npcap.com (deixe marcado "WinPcap API-compatible mode" e **desmarcado**
    "Restrict Npcap driver's access to Administrators only", assim o app não precisa de administrador).
-2. Dependências já ficam em `.venv` (`python -m venv .venv` + `pip install -r requirements.txt`).
+3. Dê dois cliques em **`instalar.bat`**: ele cria a pasta `.venv` e instala as dependências.
+
+> A pasta `.venv`, o `dist` (o .exe) e o cache da wiki **não vão para o GitHub**. Por isso, num PC
+> novo, abrir o `AQW Infos.bat` antes de instalar dava "O sistema não pode encontrar o caminho
+> especificado". Agora o `AQW Infos.bat` roda o `instalar.bat` sozinho na primeira vez.
 
 ## Aplicativo (recomendado)
-Abra **`dist\AQW Infos\AQW Infos.exe`** (não pede administrador). A pasta `dist\AQW Infos`
+Direto do código: **`AQW Infos - janela.bat`**. Para gerar o .exe: `powershell -File build.ps1`
+(instala o PyInstaller sozinho) e abra **`dist\AQW Infos\AQW Infos.exe`** (não pede administrador). A pasta `dist\AQW Infos`
 inteira é o app: para levar a outro PC, copie a pasta toda. É uma janela
 própria do Windows; os dados ficam em `Documentos\AQW Infos` (capturas, exports do banco e o
 script do Skua). Para gerar o .exe de novo: `powershell -File build.ps1`.
@@ -22,12 +28,26 @@ script do Skua). Para gerar o .exe de novo: `powershell -File build.ps1`.
 - **Destaques, Itens, Conquistas**: o que a captura encontrou; conquistas que faltam (lista da wiki).
 - **Reputação**: rank de cada facção (chega no login, junto do inventário).
 - **Histórico**: diferença entre duas capturas (itens, quantidades, classes, reputação, gold).
-- **Farm ao vivo**: kills, gold, XP, class points, drops e quests por hora; progresso das
-  quests aceitas e aviso de item no limite. Só lê o que o jogo já manda.
+- **Farm ao vivo**: kills, gold, XP, class points, reputação, drops e quests por hora; progresso das
+  quests aceitas, chance de drop observada (~1 a cada N kills) e aviso de item no limite.
+  - **Objetivo fixado**: no Planejador, "Fixar como objetivo do farm" mostra aqui quanto falta de cada
+    material, quanto cai por hora e o tempo estimado.
+  - **Avisos** (som, ícone piscando na barra de tarefas, notificação): quest pronta para entregar,
+    material no limite, material do objetivo completo.
+  - **Próximos ranks**: tempo até o próximo nível, rank da classe equipada e das facções que você está upando.
+  - **Bônus equipados**: o bônus de gold/XP/CP/reputação que você usa agora e qual item seu dá mais.
+  - **Mapas que mais rendem**: cada sessão ("Nova sessão" ou "Parar e salvar") é guardada em
+    `farm_sessions.json` e somada por mapa.
+  Só lê o que o jogo já manda.
 - **Planejador**: lê a página do item na wiki (merge ou quest que dá o item) e marca o que você já tem.
-- **Dailies**: checklist com reset à meia-noite de Nova York (horário do servidor).
+  Avisa material que está no banco (quest só conta o inventário) e guarda "Seus planos" com o
+  quanto falta de cada um ("Quase lá" a partir de 80%).
+- **Dailies**: checklist com reset à meia-noite de Nova York (horário do servidor). Botão para escolher
+  as quests da Daily Quest Board; com a captura ligada, a daily é marcada sozinha ao entregar a quest.
+- **Busca rápida** (`Ctrl+K`): seus itens, telas, planejar um item ou buscar na wiki de qualquer lugar.
 - **Equipamento, Limpeza, Sazonais**: melhor bônus por espaço, espaço usado/duplicados e
-  eventos do mês (calendário montado das páginas de evento da wiki).
+  eventos do mês (calendário montado das páginas de evento da wiki), com o "último mês" de cada
+  evento e as conquistas que faltam ligadas a ele.
 - **Wiki**: busca e leitura da AQW Wiki dentro do app, com tradução.
 
 O log de debug (`--debug`) não grava e-mail nem IP da conta.

@@ -1,13 +1,15 @@
 """Painel de farm ao vivo, montado só com as mensagens que o servidor já manda.
 
-Nada é pedido ao jogo: lemos gold/XP por kill (addGoldExp), itens ganhos
-(addItems), drops (dropItem), entregas (turnIn), quests (acceptQuest/ccqr/getQuests)
-e pontos de classe (updateClass).
+Nada é pedido ao jogo: lemos gold/XP/reputação por kill (addGoldExp), itens ganhos
+(addItems), drops (dropItem), entregas (turnIn), quests (acceptQuest/ccqr/getQuests),
+pontos de classe (updateClass), subida de nível (levelUp) e o mapa atual (moveToArea).
 """
 from __future__ import annotations
 
 import time
 from typing import Any, Callable
+
+IDLE_GAP = 120  # segundos sem nada acontecendo não contam como tempo de farm no mapa
 
 
 def _int(v: Any, default: int = 0) -> int:
@@ -17,9 +19,21 @@ def _int(v: Any, default: int = 0) -> int:
         return default
 
 
+def _map_stats() -> dict:
+    return {"kills": 0, "gold": 0, "exp": 0, "cp": 0, "rep": 0, "quests": 0, "drops": 0, "sec": 0.0}
+
+
 class FarmTracker:
-    def __init__(self, lookup: Callable[[int], dict | None] | None = None) -> None:
+    def __init__(self, lookup: Callable[[int], dict | None] | None = None,
+                 faction_name: Callable[[int], str | None] | None = None) -> None:
         self.lookup = lookup or (lambda _id: None)
+        self.faction_name = faction_name or (lambda _id: None)
+        # Avisos para fora (dailies marcadas sozinhas, perfil ao vivo). Não fazem parte do reset.
+        self.on_quest_done: Callable[[int, str], None] | None = None
+        self.on_rep: Callable[[int, int], None] | None = None
+        self.on_exp: Callable[[int], None] | None = None
+        self.on_level: Callable[[dict], None] | None = None
+        self.map: str | None = None
         self.reset()
 
     def reset(self) -> None:
@@ -37,18 +51,33 @@ class FarmTracker:
         self.quest_defs: dict[int, dict] = {}  # QuestID -> {name, reqs:[{itemId, qty}]}
         self.accepted: set[int] = set()
         self.class_cp: dict[str, dict] = {}    # nome -> {first, now}
+        self.current_class: str | None = None
+        self.rep: dict[int, int] = {}          # FactionID -> reputação ganha na sessão
+        self.levels = 0
+        self.maps: dict[str, dict] = {}        # mapa -> números da sessão naquele mapa
         self.feed: list[dict] = []             # últimos acontecimentos
 
     # ---------------------------------------------------------------- entrada
     def handle(self, cmd: str | None, o: dict) -> None:
+        if cmd == "moveToArea":
+            # Trocar de mapa não começa uma sessão de farm: só diz onde as próximas contas entram.
+            name = o.get("strMapName") or str(o.get("areaName") or "").split("-")[0]
+            if name:
+                self.map = str(name).lower()
+            return
         h = getattr(self, f"_on_{cmd}", None)
         if h is None:
             return
         now = time.time()
         if self.started is None:
             self.started = now
+        if self.last is not None and self.map:
+            self._at_map()["sec"] += min(now - self.last, IDLE_GAP)
         self.last = now
         h(o)
+
+    def _at_map(self) -> dict:
+        return self.maps.setdefault(self.map or "?", _map_stats())
 
     def _note(self, text: str) -> None:
         self.feed.append({"t": time.strftime("%H:%M:%S"), "text": text})
@@ -64,17 +93,45 @@ class FarmTracker:
             if isinstance(d, dict) and d.get("ItemID") is not None:
                 self.known[_int(d["ItemID"])] = d
 
+    def _gain_rep(self, o: dict) -> int:
+        fid, amount = _int(o.get("FactionID"), -1), _int(o.get("iRep"))
+        if fid < 0 or amount <= 0:
+            return 0
+        self.rep[fid] = self.rep.get(fid, 0) + amount
+        if self.on_rep:
+            self.on_rep(fid, amount)
+        return amount
+
     def _on_addGoldExp(self, o: dict) -> None:
         gold, exp = _int(o.get("intGold")), _int(o.get("intExp"))
+        rep = self._gain_rep(o)
+        if self.on_exp and exp:
+            self.on_exp(exp)
         if o.get("typ") == "m":
             self.kills += 1
             self.gold += gold
             self.exp += exp
+            m = self._at_map()
+            m["kills"] += 1
+            m["gold"] += gold
+            m["exp"] += exp
+            m["rep"] += rep
+        cp = _int(o.get("iCP"))
+        if cp and self.current_class in self.class_cp:
+            self.class_cp[self.current_class]["now"] += cp
+            self._at_map()["cp"] += cp
+
+    def _on_levelUp(self, o: dict) -> None:
+        self.levels += 1
+        self._note(f"Subiu para o nível {_int(o.get('intLevel'))}" if o.get("intLevel") else "Subiu de nível")
+        if self.on_level:
+            self.on_level(o)
 
     def _on_dropItem(self, o: dict) -> None:
         self._remember(o.get("items"))
         for d in (o.get("items") or {}).values() if isinstance(o.get("items"), dict) else []:
             self.drops_seen += 1
+            self._at_map()["drops"] += 1
             self._note(f"Drop: {d.get('sName', '?')} x{_int(d.get('iQty'), 1)}")
 
     def _on_addItems(self, o: dict) -> None:
@@ -88,11 +145,12 @@ class FarmTracker:
             d = self._item_def(item_id)
             name = v.get("sName") or d.get("sName") or f"Item {item_id}"
             rec = self.items.setdefault(item_id, {
-                "itemId": item_id, "name": name, "gained": 0, "used": 0,
+                "itemId": item_id, "name": name, "gained": 0, "used": 0, "times": 0,
                 "now": None, "stack": _int(d.get("iStk") or v.get("iStk"), 0) or None,
             })
             qty = _int(v.get("iQty"), 1)
             rec["gained"] += qty
+            rec["times"] += 1
             if v.get("iQtyNow") is not None:
                 rec["now"] = _int(v.get("iQtyNow"))
             self._note(f"+{qty} {name}" + (f" (agora {rec['now']})" if rec["now"] is not None else ""))
@@ -134,10 +192,24 @@ class FarmTracker:
         g, x = _int(r.get("intGold")), _int(r.get("intExp"))
         self.quest_gold += g
         self.quest_exp += x
-        name = o.get("sName") or self.quest_defs.get(_int(o.get("QuestID")), {}).get("name") or "Quest"
-        self.quests_done.append({"id": _int(o.get("QuestID")), "name": name, "gold": g, "exp": x,
+        rep = self._gain_rep(r)
+        if self.on_exp and x:
+            self.on_exp(x)
+        m = self._at_map()
+        m["quests"] += 1
+        m["gold"] += g
+        m["exp"] += x
+        m["rep"] += rep
+        qid = _int(o.get("QuestID"))
+        name = o.get("sName") or self.quest_defs.get(qid, {}).get("name") or "Quest"
+        self.quests_done.append({"id": qid, "name": name, "gold": g, "exp": x, "rep": rep,
                                  "t": time.strftime("%H:%M:%S")})
         self._note(f"Quest concluída: {name}")
+        if self.on_quest_done:
+            try:
+                self.on_quest_done(qid, name)
+            except Exception:
+                pass
 
     def _on_updateClass(self, o: dict) -> None:
         name = o.get("sClassName")
@@ -145,13 +217,30 @@ class FarmTracker:
             return
         cp = _int(o.get("iCP"))
         rec = self.class_cp.setdefault(name, {"first": cp, "now": cp})
+        if cp > rec["now"]:
+            self._at_map()["cp"] += cp - rec["now"]
         rec["now"] = cp
+        self.current_class = name
 
     # ---------------------------------------------------------------- saída
+    def _hours(self) -> float:
+        elapsed = (self.last - self.started) if self.started and self.last else 0
+        elapsed = max(elapsed, time.time() - self.started if self.started else 0)
+        return max(elapsed / 3600, 1 / 60)  # mínimo de 1 minuto para a taxa não explodir
+
+    def map_summary(self) -> list[dict]:
+        """Números por mapa desta sessão (tempo só conta enquanto algo acontece)."""
+        out = []
+        for name, m in self.maps.items():
+            if name == "?" or not (m["kills"] or m["quests"]):
+                continue
+            out.append({"map": name, **{k: v for k, v in m.items() if k != "sec"}, "sec": round(m["sec"])})
+        return sorted(out, key=lambda m: -m["sec"])
+
     def summary(self, inventory_qty: Callable[[int], int | None] | None = None) -> dict:
         elapsed = (self.last - self.started) if self.started and self.last else 0
         elapsed = max(elapsed, time.time() - self.started if self.started else 0)
-        hours = max(elapsed / 3600, 1 / 60)  # mínimo de 1 minuto para a taxa não explodir
+        hours = self._hours()
 
         def rate(v: float) -> float:
             return round(v / hours, 1) if self.started else 0
@@ -161,6 +250,8 @@ class FarmTracker:
             now = rec["now"]
             stack = rec["stack"]
             items.append({**rec, "perHour": rate(rec["gained"]),
+                          # quantos kills, em média, para cada vez que o item veio (chance observada)
+                          "killsPer": round(self.kills / rec["times"], 1) if self.kills and rec["times"] else None,
                           "atCap": bool(stack and now is not None and now >= stack)})
         items.sort(key=lambda r: -r["gained"])
 
@@ -187,19 +278,27 @@ class FarmTracker:
                            "ready": all(x["have"] >= x["need"] for x in reqs) if reqs else False})
 
         cp_gain = sum(max(0, c["now"] - c["first"]) for c in self.class_cp.values())
+        reps = [{"id": fid, "name": self.faction_name(fid) or f"Facção {fid}", "gained": v, "perHour": rate(v)}
+                for fid, v in self.rep.items()]
+        reps.sort(key=lambda r: -r["gained"])
         return {
             "active": self.started is not None,
             "elapsedSec": round(elapsed),
+            "map": self.map,
             "kills": self.kills, "killsPerHour": rate(self.kills),
             "gold": self.gold + self.quest_gold, "goldPerHour": rate(self.gold + self.quest_gold),
             "exp": self.exp + self.quest_exp, "expPerHour": rate(self.exp + self.quest_exp),
             "cp": cp_gain, "cpPerHour": rate(cp_gain),
             "classes": [{"name": k, **v, "gained": v["now"] - v["first"]} for k, v in self.class_cp.items()],
+            "currentClass": self.current_class,
+            "rep": reps,
+            "levels": self.levels,
             "drops": self.drops_seen,
             "questsDone": len(self.quests_done), "questsPerHour": rate(len(self.quests_done)),
             "recentQuests": self.quests_done[-15:][::-1],
             "items": items,
             "capped": [i for i in items if i["atCap"]],
             "quests": quests,
+            "maps": self.map_summary(),
             "feed": self.feed[::-1][:40],
         }

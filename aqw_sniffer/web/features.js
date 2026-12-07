@@ -16,20 +16,28 @@ const fmtDur = (sec) => {
 };
 
 // Links da wiki em qualquer tela abrem na página Wiki do app.
-function openInWiki(slug, frag = "") {
+function openInWiki(slug, frag = "", quest = null) {
   showTab("wiki");
   wiki.history = [];
-  openWikiPage(slug, { frag });
+  openWikiPage(slug, { frag, quest });
 }
 document.addEventListener("click", (e) => {
   const a = e.target.closest("a[data-wiki]");
   if (!a || a.closest("#wiki-page")) return;
   e.preventDefault();
-  openInWiki(a.dataset.wiki, a.dataset.frag || "");
+  openInWiki(a.dataset.wiki, a.dataset.frag || "", a.dataset.quest != null && a.dataset.quest !== "" ? Number(a.dataset.quest) : null);
 });
 
 /* ================= reputação ================= */
 const repFilter = { q: "", todo: false };
+// Com o farm ao vivo ganhando reputação nesta facção, diz quanto tempo falta nesse ritmo.
+function repEta(f) {
+  const live = (farmState.last?.progress?.factions || []).find((x) => x.name === f.name);
+  if (!live || f.rank >= 10 || !live.perHour) return "";
+  return ` · <span class="eta">${fmt(live.perHour)}/h agora: ~${fmtMin(live.nextEtaMin)} para o próximo, ~${fmtMin(live.maxEtaMin)} para o rank 10</span>`;
+}
+const fmtMin = (m) => (m == null ? "?" : fmtDur(Math.round(m * 60)));
+
 function renderReputation() {
   if (needData("#rep-list")) { $("#rep-stats").innerHTML = ""; return; }
   const list = state.data.factions || [];
@@ -53,7 +61,7 @@ function renderReputation() {
       <div class="rep-main">
         <div class="rep-name"><b>${esc(f.name)}</b><span class="muted">${fmt(f.rep)} rep</span></div>
         ${bar(f.pct)}
-        <div class="sub">${f.rank >= 10 ? "Rank máximo" : `Faltam ${fmt(f.next)} para o rank ${f.rank + 1}`}</div>
+        <div class="sub">${f.rank >= 10 ? "Rank máximo" : `Faltam ${fmt(f.next)} para o rank ${f.rank + 1}`}${repEta(f)}</div>
       </div>
     </div>`).join("") || `<div class="none muted">Nenhuma facção com esse filtro.</div>`;
 }
@@ -108,11 +116,14 @@ tabHooks.history = async () => { await setupHistory(); if ($("#hist-a").value) r
 
 /* ================= farm ao vivo ================= */
 let farmTimer = null;
+const farmState = { last: null };
 async function pollFarm() {
   clearTimeout(farmTimer);
   let f;
   try { f = await api("/api/farm"); } catch { f = null; }
   $("#farm-dot").classList.toggle("on", !!f?.running && !!f?.active);
+  farmState.last = f;
+  try { window.farmAlerts?.(f); } catch { /* aviso nunca quebra o painel */ }
   if ($("#tab-farm").classList.contains("active")) renderFarm(f);
   farmTimer = setTimeout(pollFarm, $("#tab-farm").classList.contains("active") ? 2000 : 6000);
 }
@@ -123,8 +134,10 @@ function renderFarm(f) {
       ? "Captura parada. Mostrando a última sessão."
       : `Ligue a captura (botão <b>Iniciar captura</b>) e jogue: os números aparecem sozinhos.`;
   } else {
-    $("#farm-line").textContent = f.active ? `Sessão de farm: ${fmtDur(f.elapsedSec)}` : "Captura ligada. Esperando o primeiro kill, drop ou quest...";
+    $("#farm-line").textContent = (f.active ? `Sessão de farm: ${fmtDur(f.elapsedSec)}` : "Captura ligada. Esperando o primeiro kill, drop ou quest...")
+      + (f.map ? ` · mapa ${f.map}` : "");
   }
+  try { window.renderFarmExtras?.(f); } catch { /* idem */ }
   if (!f || !f.active) {
     $("#farm-stats").innerHTML = "";
     ["#farm-quests", "#farm-items", "#farm-done"].forEach((s) => ($(s).innerHTML = `<div class="none">Nada ainda.</div>`));
@@ -153,7 +166,7 @@ function renderFarm(f) {
     </div>`).join("") || `<div class="none">Aceite uma quest no jogo: ela aparece aqui quando o jogo mandar os detalhes dela.</div>`;
   $("#farm-items").innerHTML = f.items.map((i) => `
     <div class="row"><div style="min-width:0"><div class="name">${esc(i.name)}</div>
-      <div class="sub">+${fmt(i.gained)} · ${fmt(i.perHour)}/h${i.used ? ` · entregou ${fmt(i.used)}` : ""}</div></div>
+      <div class="sub">+${fmt(i.gained)} · ${fmt(i.perHour)}/h${i.used ? ` · entregou ${fmt(i.used)}` : ""}${i.killsPer && f.kills >= 10 ? ` · ~1 a cada ${fmt(Math.round(i.killsPer))} kills` : ""}</div></div>
       <div class="right">${i.now != null ? `${fmt(i.now)}${i.stack ? ` / ${fmt(i.stack)}` : ""}` : ""}
       ${i.stack && i.now != null ? bar(pct(i.now, i.stack), i.atCap) : ""}</div></div>`).join("") || `<div class="none">Nenhum item ganho ainda.</div>`;
   $("#farm-qph").textContent = `${fmt(f.questsPerHour)} por hora`;
@@ -162,7 +175,10 @@ function renderFarm(f) {
       <div class="right sub">${q.gold ? `${fmt(q.gold)} gold` : ""}${q.exp ? ` · ${fmt(q.exp)} XP` : ""}</div></div>`).join("") || `<div class="none">Nenhuma quest entregue ainda.</div>`;
   $("#farm-feed").innerHTML = f.feed.map((e) => `<li><span class="t">${e.t}</span>${esc(e.text)}</li>`).join("");
 }
-$("#farm-reset").addEventListener("click", async () => renderFarm(await api("/api/farm/reset", { method: "POST" })));
+$("#farm-reset").addEventListener("click", async () => {
+  renderFarm(await api("/api/farm/reset", { method: "POST" }));
+  window.loadFarmMaps?.(true);
+});
 tabHooks.farm = pollFarm;
 pollFarm();
 
@@ -365,7 +381,10 @@ function renderPlan() {
             : total ? `${ready} de ${total} materiais básicos completos · ${t.quests.length} quests no caminho${t.gold ? ` · ${fmt(t.gold)} gold em compras` : ""}`
             : "A wiki não lista materiais para este item: veja onde conseguir abaixo."}
           ${state.data ? "" : " · Sem captura carregada: nada foi marcado como seu."}</p></div>
-        ${total && !root.ok ? `<div class="plan-meter">${bar(pct(ready, total))}<span>${pct(ready, total)}%</span></div>` : ""}
+        <div class="plan-side">
+          ${total && !root.ok ? `<div class="plan-meter">${bar(pct(ready, total))}<span>${pct(ready, total)}%</span></div>` : ""}
+          ${total && !root.ok ? `<button class="btn btn-sm ${window.isGoal?.(root.name) ? "" : "btn-accent"}" id="plan-pin">${window.isGoal?.(root.name) ? "✓ Objetivo do farm" : "Fixar como objetivo do farm"}</button>` : ""}
+        </div>
       </div>
       ${r.truncated ? `<p class="wiki-error small">A árvore é grande demais e foi cortada em algum ponto; abra os itens na wiki para ver o resto.</p>` : ""}
       ${r.options?.length ? `<p class="muted small">Também existe: ${r.options.map((o) => `<a href="#" data-wiki="${esc(o.slug)}">${esc(o.title)}</a>`).join(", ")}</p>` : ""}
@@ -378,6 +397,8 @@ function renderPlan() {
       <div class="plan-pane" data-pane="quests" hidden>${planQuestOrder(t)}</div>
       <div class="plan-pane" data-pane="tree" hidden><ul class="plan-tree">${planItem(root, 0, true)}</ul></div>
     </div>`;
+  window.savePlanSummary?.(r, t, ready, total);
+  $("#plan-pin")?.addEventListener("click", () => { window.pinGoal?.(r, t); renderPlan(); });
   const active = planState.tab || "list";
   $$("#plan-out [data-pt]").forEach((b) => {
     b.classList.toggle("active", b.dataset.pt === active);
@@ -396,7 +417,7 @@ function planList(t) {
   return `<table class="plan-list"><thead><tr><th>Item</th><th class="num">Tem</th><th class="num">Precisa</th><th>Como conseguir</th></tr></thead><tbody>
     ${t.leaves.map((x) => `<tr class="${x.missing === 0 ? "ok" : ""}">
       <td>${x.n.slug ? `<a href="#" data-wiki="${esc(x.n.slug)}">${esc(x.n.name)}</a>` : esc(x.n.name)}
-        ${x.n.role === "inventory" ? `<span class="pn-tag">fica no inventário</span>` : ""}</td>
+        ${x.n.role === "inventory" ? `<span class="pn-tag">fica no inventário</span>` : ""}${window.bankNote?.(x) || ""}</td>
       <td class="num">${fmt(Math.min(x.n.have, x.need))}</td>
       <td class="num">${fmt(x.need)}${x.perRun ? `<div class="muted small">por entrega</div>` : x.missing && x.need > 1 ? `<div class="muted small">faltam ${fmt(x.missing)}</div>` : ""}</td>
       <td class="how">${howText(x.n)}${(x.n.altQuests || []).length ? `<div class="muted small">ou recompensa de ${x.n.altQuests.map((q) => `<a href="#" data-wiki="${esc(q.slug)}">${esc(q.name)}</a>`).join(", ")}</div>` : ""}</td>
@@ -436,7 +457,10 @@ $("#plan-out").addEventListener("click", (e) => {
   renderPlan();
 });
 $("#plan-form").addEventListener("submit", (e) => { e.preventDefault(); runPlan($("#plan-q").value); });
-tabHooks.planner = () => setTimeout(() => $("#plan-q").focus(), 0);
+tabHooks.planner = () => {
+  if (!planState.r) window.renderSavedPlans?.();
+  setTimeout(() => $("#plan-q").focus(), 0);
+};
 
 /* ================= dailies ================= */
 const dailies = { doc: { items: [], weeklyDay: 1 }, timer: null };
@@ -501,7 +525,7 @@ function renderDailies() {
       ${list.map((i) => `
         <div class="daily ${isDone(i, r) ? "done" : ""}" data-daily="${esc(i.id)}">
           <button class="dcheck" aria-label="Marcar">${isDone(i, r) ? "✓" : ""}</button>
-          <div class="dmain"><div class="name">${i.slug ? `<a href="#" data-wiki="${esc(i.slug)}">${esc(i.name)}</a>` : esc(i.name)}</div>
+          <div class="dmain"><div class="name">${i.slug ? `<a href="#" data-wiki="${esc(i.slug)}" data-quest="${i.quest ?? ""}">${esc(i.name)}</a>` : esc(i.name)}</div>
             ${i.note ? `<div class="sub">${esc(i.note)}</div>` : ""}</div>
           <button class="ddel" aria-label="Remover">×</button>
         </div>`).join("")}</article>`;
@@ -598,11 +622,20 @@ async function renderSeasonal() {
   const pick = (mm) => ev.events.filter((e) => e.months.includes(mm));
   const block = (mm) => {
     const list = pick(mm);
-    return `<div class="grp">${names[mm]} <span class="muted">(${list.length})</span></div>` + (list.map((e) => `
+    const after = (mm % 12) + 1, before = ((mm + 10) % 12) + 1;
+    return `<div class="grp">${names[mm]} <span class="muted">(${list.length})</span></div>` + (list.map((e) => {
+      const last = !e.months.includes(after), first = !e.months.includes(before);
+      const badges = (missingState.list || []).filter((b) => e.name.length > 3
+        && `${b.title} ${b.desc}`.toLowerCase().includes(e.name.toLowerCase().replace(/\s*\(.*\)\s*$/, ""))).slice(0, 3);
+      return `
       <div class="row"><div style="min-width:0"><a href="#" data-wiki="${esc(e.slug)}" class="name">${esc(e.name)}</a>
-        <div class="sub">${esc(e.occasion || e.date)}</div></div></div>`).join("") || `<div class="none">Nenhum evento listado.</div>`);
+        <div class="sub">${esc(e.occasion || e.date)}</div>
+        ${badges.length ? `<div class="sub ev-badges">Conquista que falta: ${badges.map((b) => esc(b.title)).join(", ")}</div>` : ""}</div>
+        <div class="right">${mm === m && last ? `<span class="tag hot">Último mês</span>` : mm !== m && first ? `<span class="tag">Começa</span>` : ""}</div></div>`;
+    }).join("") || `<div class="none">Nenhum evento listado.</div>`);
   };
-  $("#ev-hint").textContent = `${ev.events.length} eventos no calendário`;
+  $("#ev-hint").textContent = `${ev.events.length} eventos no calendário`
+    + (missingState.list.length ? "" : " · abra Conquistas → \"Ver as que faltam\" para cruzar com os eventos");
   $("#ev-list").innerHTML = block(m) + block(next);
 }
 tabHooks.seasonal = renderSeasonal;

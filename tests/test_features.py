@@ -65,6 +65,53 @@ def run():
     assert s["items"][0]["name"] == "Shard" and s["capped"], s["items"]
     assert s["quests"][0]["ready"], s["quests"]
 
+    # farm: reputação, mapa, chance de drop, daily marcada sozinha, nível
+    done = []
+    f = FarmTracker(lambda i: None, lambda fid: "Good" if fid == 1 else None)
+    f.on_quest_done = lambda qid, name: done.append(name)
+    f.handle("moveToArea", {"strMapName": "Battleunderb", "areaName": "battleunderb-9"})
+    assert not f.started, "trocar de mapa não começa sessão"
+    for _ in range(4):
+        f.handle("addGoldExp", {"intGold": 10, "intExp": 5, "typ": "m", "iRep": 50, "FactionID": 1})
+    f.handle("addItems", {"items": {"9": {"sName": "Bone", "iQty": 1}}})
+    f.handle("ccqr", {"bSuccess": 1, "QuestID": 3, "sName": "Mine Crafting", "rewardObj": {"intGold": 5, "iRep": 100, "FactionID": 1}})
+    s = f.summary()
+    assert s["map"] == "battleunderb" and s["maps"][0]["kills"] == 4 and s["maps"][0]["rep"] == 300, s["maps"]
+    assert s["rep"][0] == {"id": 1, "name": "Good", "gained": 300, "perHour": s["rep"][0]["perHour"]}, s["rep"]
+    assert s["items"][0]["killsPer"] == 4.0 and done == ["Mine Crafting"], (s["items"], done)
+
+    # coleta: só o nosso equipItem conta; reputação e XP ao vivo
+    import tempfile
+    from aqw_sniffer.app import CaptureSession, Dailies
+    from aqw_sniffer.collector import Collector
+    from aqw_sniffer.protocol import Message
+    with tempfile.TemporaryDirectory() as d:
+        col = Collector(Path(d), on_event=lambda _t: None)
+        col.uid = 7
+        col.factions = [{"id": 1, "name": "Good", "rep": 1000}]
+        col.player = {"level": 10, "exp": 100, "expToLevel": 1000}
+        col.sections["inventory"] = {1: {"ItemID": 50, "sName": "Old Helm", "sType": "Helm", "bEquip": 1, "sMeta": "gold:1.1"},
+                                     2: {"ItemID": 51, "sName": "Gold Helm", "sType": "Helm", "sMeta": "gold:1.5"}}
+
+        def send(o):
+            import json as _j
+            col.handle(Message(direction="in", kind="json", cmd=o["cmd"], raw=_j.dumps(o), data={"b": {"o": o}}))
+        send({"cmd": "equipItem", "uid": 99, "ItemID": 51, "sType": "Helm"})
+        assert col.equipped_now()["Helm"]["ItemID"] == 50, "equip de outro jogador não conta"
+        send({"cmd": "addGoldExp", "typ": "m", "intGold": 1, "intExp": 50, "iRep": 200, "FactionID": 1})
+        assert col.factions[0]["rep"] == 1200 and col.player["exp"] == 150, (col.factions, col.player)
+        sess = CaptureSession.__new__(CaptureSession)
+        sess._gear_cache = None
+        gear = sess._gear(col)
+        assert gear[0]["key"] == "gold" and gear[0]["current"] == 10 and gear[0]["swaps"][0]["name"] == "Gold Helm", gear
+        send({"cmd": "equipItem", "uid": 7, "ItemID": 51, "sType": "Helm", "sMeta": "gold:1.5"})
+        assert sess._gear(col)[0]["swaps"] == [], "já usa o melhor"
+
+        dl = Dailies(Path(d) / "dailies.json")
+        dl.write({"items": [{"id": "a", "name": "Embrace Your Chaos (Daily)", "freq": "daily", "doneAt": None}], "weeklyDay": 1})
+        assert dl.mark_done("Embrace Your Chaos") == "Embrace Your Chaos (Daily)" and dl.read()["items"][0]["doneAt"]
+        assert dl.mark_done("Outra Quest") is None and dl.rev == 1
+
     # reputação: mesma tabela das classes
     fl = faction_list([{"name": "Good", "rep": 302500}, {"name": "Evil", "rep": 1000}])
     assert fl[0]["rank"] == 10 and fl[1]["rank"] == 2 and fl[1]["next"] == 2600, fl

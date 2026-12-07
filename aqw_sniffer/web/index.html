@@ -22,6 +22,11 @@
       </div>
     </div>
 
+    <button class="quick-btn" id="quick-btn" title="Busca rápida (Ctrl+K)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <span>Buscar item, quest, tela...</span><kbd>Ctrl K</kbd>
+    </button>
+
     <nav class="nav" aria-label="Seções">
       <span class="nav-label">Personagem</span>
       <button class="nav-item active" data-tab="highlights">
@@ -231,11 +236,26 @@
       <section id="tab-farm" class="panel">
         <div class="farm-top">
           <p id="farm-line" class="muted"></p>
-          <button id="farm-reset" class="btn btn-sm">Zerar contadores</button>
+          <div class="farm-actions">
+            <label class="toggle" title="Toca um som quando uma quest fica pronta, um material chega no limite ou o objetivo é completado"><input type="checkbox" id="al-sound"> Som</label>
+            <label class="toggle" title="Faz o ícone do app piscar na barra de tarefas"><input type="checkbox" id="al-flash"> Piscar</label>
+            <label class="toggle" title="Notificação do Windows (no navegador)"><input type="checkbox" id="al-desktop"> Notificação</label>
+            <button id="al-test" class="btn btn-sm">Testar aviso</button>
+            <button id="farm-reset" class="btn btn-sm" title="Guarda a sessão no histórico de mapas e começa outra">Nova sessão</button>
+          </div>
         </div>
         <div class="stats" id="farm-stats"></div>
         <div id="farm-cap" class="warning" hidden></div>
+        <article class="card farm-goal" id="farm-goal" hidden></article>
         <div class="grid">
+          <article class="card">
+            <header><h3>Próximos ranks</h3><span class="hint">No ritmo desta sessão</span></header>
+            <div id="farm-progress" class="list"></div>
+          </article>
+          <article class="card">
+            <header><h3>Bônus equipados</h3><span class="hint">O que você usa agora x o melhor que tem</span></header>
+            <div id="farm-gear" class="list"></div>
+          </article>
           <article class="card">
             <header><h3>Quests em andamento</h3><span class="hint">Quantidades das quests aceitas</span></header>
             <div id="farm-quests" class="list"></div>
@@ -251,6 +271,10 @@
           <article class="card">
             <header><h3>Acontecendo agora</h3><span class="hint">Drops e entregas</span></header>
             <ul class="log" id="farm-feed"></ul>
+          </article>
+          <article class="card wide">
+            <header><h3>Mapas que mais rendem</h3><span class="hint">Soma das suas sessões salvas (por hora de farm no mapa)</span></header>
+            <div id="farm-maps"></div>
           </article>
         </div>
       </section>
@@ -289,6 +313,11 @@
             <input id="daily-note" type="text" placeholder="Anotação (mapa, recompensa...)">
             <button class="btn btn-accent" type="submit">Adicionar</button>
           </form>
+          <div class="daily-tools">
+            <button class="btn btn-sm" id="daily-board" type="button">Escolher da Daily Quest Board</button>
+            <span class="muted small">Com a captura ligada, a daily é marcada sozinha quando você entrega a quest.</span>
+          </div>
+          <div id="daily-picker" hidden></div>
           <p class="muted small">Dica: abra uma quest na Wiki e use <b>Adicionar às dailies</b>. O reset diário é à meia-noite do horário do servidor (Nova York).
             Semanais zeram no dia <select id="weekly-day" class="inline-select">
               <option value="0">domingo</option><option value="1">segunda</option><option value="2">terça</option>
@@ -389,7 +418,18 @@
 </aside>
 <div id="backdrop" class="backdrop" hidden></div>
 
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<div id="palette" class="palette" hidden>
+  <div class="palette-box" role="dialog" aria-label="Busca rápida">
+    <input id="palette-q" type="search" placeholder="Item seu, tela, quest da wiki ou item para planejar..." autocomplete="off">
+    <ul id="palette-list" class="palette-list"></ul>
+    <p class="palette-foot muted">↑ ↓ para escolher · Enter abre · Esc fecha</p>
+  </div>
+</div>
+
 <script src="/static/app.js"></script>
 <script src="/static/features.js"></script>
+<script src="/static/extras.js"></script>
 </body>
 </html>

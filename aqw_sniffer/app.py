@@ -22,7 +22,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .analysis import analyze, diff, faction_list
+from .analysis import (BOOST_LABELS, CLASS_RANKS, SLOT_LABELS, analyze, best_gear, class_rank, diff,
+                       faction_list, normalize, parse_boosts)
 from .badges import CHARPAGE_TTL, charpage_cache, charpage_image, fetch_badges, fetch_charpage
 from .bank_import import BankImporter, default_exports_dir
 from .collector import Collector
@@ -56,11 +57,60 @@ def admin_needed() -> bool:
     return npcap_admin_only() and not is_admin()
 
 
+class Dailies:
+    """Checklist de dailies em dailies.json (a interface e a captura mexem no mesmo arquivo)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.lock = threading.Lock()
+        self.rev = 0  # muda quando a captura marca uma daily sozinha (a interface recarrega)
+
+    def read(self) -> dict:
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"items": [], "weeklyDay": 1}
+
+    def write(self, body: dict) -> dict:
+        doc = {"items": list(body.get("items") or [])[:300], "weeklyDay": int(body.get("weeklyDay") or 0) % 7}
+        with self.lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        return doc
+
+    def mark_done(self, quest_name: str) -> str | None:
+        """Marca a daily com o mesmo nome da quest entregue. Devolve o nome marcado."""
+        key = norm_name(quest_name)
+        if not key:
+            return None
+        with self.lock:
+            doc = self.read()
+            hit = next((i for i in doc.get("items", []) if norm_name(str(i.get("name") or "")) == key), None)
+            if not hit:
+                return None
+            hit["doneAt"] = int(time.time() * 1000)
+            self.path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.rev += 1
+            return hit["name"]
+
+
+FARM_KEYS = ("gold", "exp", "cp", "rep", "dmgall")
+
+
+def _eta_min(left: float, per_hour: float) -> int | None:
+    if left <= 0:
+        return 0
+    return round(left / per_hour * 60) if per_hour > 0 else None
+
+
 class CaptureSession:
     """Liga/desliga a captura e guarda o log de eventos para a interface."""
 
-    def __init__(self, out_dir: Path) -> None:
+    def __init__(self, out_dir: Path, dailies: Dailies | None = None) -> None:
         self.out_dir = out_dir
+        self.dailies = dailies or Dailies(out_dir / "dailies.json")
+        self.history_file = out_dir / "farm_sessions.json"
+        self._gear_cache: tuple[tuple, list[dict]] | None = None
         self.lock = threading.RLock()
         self.events: deque[dict] = deque(maxlen=200)
         self.collector: Collector | None = None
@@ -105,6 +155,7 @@ class CaptureSession:
             self.clients = []
             self.events.clear()
             self.collector = Collector(self.out_dir, on_event=self._event)
+            self.collector.farm.on_quest_done = self._quest_done
             if debug:
                 self.collector.enable_debug_log()
         try:
@@ -121,10 +172,46 @@ class CaptureSession:
             self.sniffer = sniffer
         self._event("Aguardando o AQW... Se o jogo já estava aberto, relogue o personagem.")
 
+    def _quest_done(self, _qid: int, name: str) -> None:
+        marked = self.dailies.mark_done(name)
+        if marked:
+            self._event(f"Daily marcada como feita: {marked}")
+
+    # ---------- histórico de sessões de farm ----------
+    def read_history(self) -> list[dict]:
+        try:
+            data = json.loads(self.history_file.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def _save_farm_session(self) -> None:
+        """Guarda a sessão de farm (com os números por mapa) antes de zerar ou parar."""
+        col = self.collector
+        if not col or not col.farm.started:
+            return
+        f = col.farm.summary()
+        if not (f["kills"] or f["questsDone"]):
+            return
+        entry = {
+            "character": col.character, "start": datetime.fromtimestamp(col.farm.started).isoformat(timespec="seconds"),
+            "sec": f["elapsedSec"], "kills": f["kills"], "gold": f["gold"], "exp": f["exp"], "cp": f["cp"],
+            "quests": f["questsDone"], "drops": f["drops"], "maps": f["maps"],
+        }
+        hist = self.read_history()[-199:] + [entry]
+        try:
+            self.history_file.write_text(json.dumps(hist, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+
     def stop(self) -> str | None:
         with self.lock:
             sniffer, col = self.sniffer, self.collector
             self.sniffer = None
+            try:
+                self._save_farm_session()
+            except Exception:
+                pass
         if sniffer:
             r = sniffer.reasm
             if r.gaps or r.pending_bytes():
@@ -152,6 +239,7 @@ class CaptureSession:
                 "character": col.character if col else None,
                 "counts": col.status() if col else {},
                 "imports": self.imports,
+                "dailiesRev": self.dailies.rev,
                 "exportsDir": str(self.importer.exports_dir),                "clients": list(dict.fromkeys(self.clients)),
                 "events": list(self.events),
             }
@@ -170,17 +258,76 @@ class CaptureSession:
             col = self.collector
             if not col:
                 return {"active": False, "running": self.running}
-            return {**col.farm.summary(col.inventory_qty), "running": self.running}
+            s = col.farm.summary(col.inventory_qty)
+            return {**s, "running": self.running, "progress": self._progress(col, s), "gear": self._gear(col)}
 
     def farm_reset(self) -> None:
         with self.lock:
             if self.collector:
+                self._save_farm_session()
                 self.collector.farm.reset()
+
+    @staticmethod
+    def _progress(col: Collector, s: dict) -> dict:
+        """Quanto falta para o próximo nível, rank da classe e rank das facções, no ritmo da sessão."""
+        out: dict = {"level": None, "class": None, "factions": []}
+        p = col.player
+        if p.get("expToLevel") and p.get("level") is not None:
+            left = max(0, int(p["expToLevel"]) - int(p.get("exp") or 0))
+            out["level"] = {"level": p["level"], "exp": p.get("exp") or 0, "expToLevel": p["expToLevel"],
+                            "left": left, "etaMin": _eta_min(left, s["expPerHour"]) if s["active"] else None}
+        cur = next((c for c in s["classes"] if c["name"] == s.get("currentClass")), None)
+        if cur:
+            rank = class_rank(cur["now"])
+            hours = max(s["elapsedSec"] / 3600, 1 / 60)
+            per_h = cur["gained"] / hours if s["active"] else 0
+            nxt = CLASS_RANKS[rank] if rank < 10 else None
+            out["class"] = {"name": cur["name"], "cp": cur["now"], "rank": rank, "perHour": round(per_h, 1),
+                            "nextLeft": None if nxt is None else nxt - cur["now"],
+                            "nextEtaMin": None if nxt is None else _eta_min(nxt - cur["now"], per_h),
+                            "maxLeft": max(0, CLASS_RANKS[9] - cur["now"]),
+                            "maxEtaMin": _eta_min(CLASS_RANKS[9] - cur["now"], per_h)}
+        facs = {f["name"]: f for f in faction_list(col.factions)}
+        for r in s["rep"]:
+            f = facs.get(r["name"])
+            if not f:
+                continue
+            out["factions"].append({**r, "rank": f["rank"], "rep": f["rep"], "pct": f["pct"], "next": f["next"],
+                                    "nextEtaMin": None if f["next"] is None else _eta_min(f["next"], r["perHour"]),
+                                    "maxEtaMin": _eta_min(CLASS_RANKS[9] - f["rep"], r["perHour"])})
+        return out
+
+    def _gear(self, col: Collector) -> list[dict]:
+        """Bônus equipados agora x o melhor que você tem para cada tipo de farm."""
+        key = tuple(len(v) for v in col.sections.values())
+        if not self._gear_cache or self._gear_cache[0] != key:
+            items = [normalize(it, sec) for sec, lst in col.sections.items() if sec in ("inventory", "bank")
+                     for it in lst.values()]
+            self._gear_cache = (key, best_gear(items))
+        best = {g["key"]: g for g in self._gear_cache[1]}
+        if not best:
+            return []
+        worn = {slot: {b["key"]: b["pct"] for b in parse_boosts(it.get("sMeta"))} for slot, it in col.equipped_now().items()}
+        names = {slot: it.get("sName") or "?" for slot, it in col.equipped_now().items()}
+        out = []
+        for k in FARM_KEYS:
+            g = best.get(k)
+            if not g:
+                continue
+            current = sum(v.get(k, 0) for v in worn.values())
+            swaps = [{"slot": p["slot"], "slotLabel": p["slotLabel"], "name": p["item"]["name"], "pct": p["pct"],
+                      "section": p["item"]["section"], "curPct": worn.get(p["slot"], {}).get(k, 0),
+                      "curName": names.get(p["slot"])}
+                     for p in g["picks"] if p["pct"] > worn.get(p["slot"], {}).get(k, 0)]
+            out.append({"key": k, "label": BOOST_LABELS.get(k, g["label"]), "current": current, "best": g["total"],
+                        "swaps": swaps})
+        return out
 
 
 def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
     app = FastAPI(title="AQW Infos")
-    session = CaptureSession(out_dir)
+    dailies = Dailies(out_dir / "dailies.json")
+    session = CaptureSession(out_dir, dailies)
 
     @app.middleware("http")
     async def no_stale_assets(request, call_next):
@@ -301,6 +448,49 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
         session.farm_reset()
         return session.farm()
 
+    @app.get("/api/farm/history")
+    def farm_history(character: str | None = None):
+        """Sessões salvas somadas por mapa: quais mapas rendem mais por hora."""
+        sessions = [h for h in session.read_history() if not character or h.get("character") == character]
+        live = session.farm()
+        maps_lists = [h.get("maps") or [] for h in sessions] + [live.get("maps") or []]
+        by: dict[str, dict] = {}
+        for lst in maps_lists:
+            for m in lst:
+                cur = by.setdefault(m["map"], {"map": m["map"], "sessions": 0, "sec": 0, "kills": 0, "gold": 0,
+                                               "exp": 0, "cp": 0, "rep": 0, "quests": 0, "drops": 0})
+                cur["sessions"] += 1
+                for k in ("sec", "kills", "gold", "exp", "cp", "rep", "quests", "drops"):
+                    cur[k] += m.get(k) or 0
+        maps = []
+        for m in by.values():
+            if m["sec"] < 60:
+                continue  # pouco tempo: a taxa por hora não diz nada
+            h = m["sec"] / 3600
+            maps.append({**m, **{f"{k}PerHour": round(m[k] / h) for k in ("kills", "gold", "exp", "cp", "rep", "quests")}})
+        maps.sort(key=lambda m: -m["goldPerHour"])
+        return {"sessions": sessions[-30:][::-1], "maps": maps}
+
+    @app.post("/api/attention")
+    def attention():
+        """Faz o ícone do app piscar na barra de tarefas (aviso de farm com o jogo na frente)."""
+        try:
+            import ctypes.wintypes as wt
+
+            class FLASHWINFO(ctypes.Structure):
+                _fields_ = [("cbSize", wt.UINT), ("hwnd", wt.HWND), ("dwFlags", wt.DWORD),
+                            ("uCount", wt.UINT), ("dwTimeout", wt.DWORD)]
+
+            user32 = ctypes.windll.user32
+            hwnd = user32.FindWindowW(None, "AQW Infos")
+            if hwnd and user32.GetForegroundWindow() != hwnd:
+                info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, 0x3 | 0xC, 0, 0)  # tudo, até voltar ao app
+                user32.FlashWindowEx(ctypes.byref(info))
+                return {"ok": True}
+        except Exception:
+            pass
+        return {"ok": False}
+
     wiki = WikiClient(out_dir.parent / "wiki-cache")
     wiki.load_packs(bundled_packs(wiki.dir))
     plan_jobs: dict[tuple, dict] = {}
@@ -359,20 +549,13 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
             raise HTTPException(502, f"Não consegui montar o plano: {job['result']['message']}")
         return job["result"]
 
-    dailies_file = out_dir / "dailies.json"
-
     @app.get("/api/dailies")
     def dailies_get():
-        try:
-            return json.loads(dailies_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {"items": [], "weeklyDay": 1}
+        return dailies.read()
 
     @app.put("/api/dailies")
     def dailies_put(body: dict):
-        doc = {"items": list(body.get("items") or [])[:300], "weeklyDay": int(body.get("weeklyDay") or 0) % 7}
-        dailies_file.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
-        return doc
+        return dailies.write(body)
 
     @app.get("/api/badges/missing")
     def badges_missing(character: str):

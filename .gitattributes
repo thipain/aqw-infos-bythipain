@@ -1,0 +1,6 @@
+# Scripts do Windows precisam de CRLF (o cmd se perde com LF), inclusive no ZIP baixado do GitHub.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.cs  text eol=crlf
+*.xz  binary
+*.ico binary
