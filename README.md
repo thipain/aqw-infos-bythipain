@@ -48,6 +48,17 @@ script do Skua). Para gerar o .exe de novo: `powershell -File build.ps1`.
 - **Equipamento, Limpeza, Sazonais**: melhor bônus por espaço, espaço usado/duplicados e
   eventos do mês (calendário montado das páginas de evento da wiki), com o "último mês" de cada
   evento e as conquistas que faltam ligadas a ele.
+- **Limpeza → O que dá para descartar**: cada item do inventário (menos classes e equipados) é conferido
+  na página dele na wiki, pelas etiquetas do item (Rare, Seasonal, Pseudo-Rare, Special Offer, AC, Legend)
+  e de cada lugar onde ele cai ou é vendido. Grupos: *Pode descartar* (há um jeito permanente e grátis de
+  pegar de novo, e o jogo não marca como Seasonal/Event), *Só volta no evento*, *Pensar duas vezes* (custa
+  AC, só para membro ou vai sair), *Conferir antes* (página não achada ou versões que não batem) e
+  *Não descarte* (Rare). Na dúvida o item nunca vai para "Pode descartar". Materiais dos seus planos
+  (Planejador) e do objetivo fixado saem de "Pode descartar".
+- **Sazonais → Seus itens que não voltam**: inventário, banco e casa conferidos na wiki (Rare, os que vão
+  sair e os sazonais agrupados pelo mês em que o evento volta).
+- **Topo (HUD)**: nível, XP, gold, AC e quantos itens há no inventário (clique para abrir a Limpeza).
+  Durante a captura ao vivo, item vendido, descartado ou levado ao banco sai da lista na hora.
 - **Wiki**: busca e leitura da AQW Wiki dentro do app, com tradução.
 
 O log de debug (`--debug`) não grava e-mail nem IP da conta.
@@ -96,6 +107,7 @@ O script baixa devagar (1 página por segundo), salva o progresso e continua de 
 interrompido. Na primeira abertura o app junta o pacote ao `wiki.db` em segundo plano.
 
 ## Teste sem o jogo
+Todos os testes de uma vez:
 ```powershell
-.\.venv\Scripts\python tests\test_offline.py
+.\.venv\Scripts\python tests\rodar_todos.py
 ```

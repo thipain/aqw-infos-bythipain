@@ -250,7 +250,19 @@ const plansKey = () => `plans:${charKey()}`;
 window.savePlanSummary = (r, t, ready, total) => {
   const list = store.get(plansKey(), []).filter((p) => p.name !== r.root.name);
   if (!r.root.ok && total) {
-    list.unshift({ name: r.root.name, slug: r.root.slug || null, ready, total, quests: t.quests.length, at: Date.now() });
+    // mats: o que a Limpeza não deve mandar descartar (materiais e itens intermediários do plano).
+    // A árvore inteira (não só o que falta): o que você já juntou é justamente o que não pode sumir.
+    const names = new Set(), seen = new Set();
+    const walk = (n) => {
+      if (!n || seen.has(n)) return;
+      seen.add(n);
+      if (n.kind === "item" && n !== r.root && n.name) names.add(n.name);
+      (n.children || []).forEach(walk);
+      walk(n.quest);
+    };
+    walk(r.root);
+    const mats = [...names].slice(0, 300);
+    list.unshift({ name: r.root.name, slug: r.root.slug || null, ready, total, quests: t.quests.length, at: Date.now(), mats });
   }
   store.set(plansKey(), list.slice(0, 30));
 };

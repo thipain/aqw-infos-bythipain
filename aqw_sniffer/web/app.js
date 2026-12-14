@@ -49,6 +49,7 @@ function showTab(name) {
   tabHooks[name]?.();
 }
 $$(".nav-item").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-goto]"); if (b) showTab(b.dataset.goto); });
 
 function setSidebar(open) {
   $("#sidebar").classList.toggle("open", open);
@@ -133,8 +134,15 @@ function renderHighlights() {
   $("#h-classes").innerHTML = listOrEmpty(h.classesTodo, (it) =>
     row(it, `<span class="tag">Rank ${it.classRank}</span>`, `${fmt(it.qty)} pontos de classe`), "Todas as classes estão no rank 10!");
 
-  $("#h-rares").innerHTML = listOrEmpty(h.rares, (it) =>
-    row(it, `<span class="tag rare">${esc(rareLabel(it))}</span>`), "Nenhum item raro identificado.");
+  // A raridade que o jogo manda não diz se o item volta: a lista certa sai da wiki (tela Sazonais).
+  const nr = typeof checkCache !== "undefined" && checkCache[`all:${state.source || "live"}`];
+  $("#h-rares").innerHTML = nr
+    ? listOrEmpty([...nr.groups.keep, ...nr.groups.seasonal].slice(0, 12), (it) =>
+        `<div class="row"><div style="min-width:0"><div class="name">${esc(it.name)}</div><div class="sub">${esc(it.reason)}</div></div>
+         <div class="right"><span class="tag rare">${it.status === "keep" ? "Rare" : "Sazonal"}</span></div></div>`, "Nenhum item raro ou sazonal.")
+      + `<button class="btn btn-sm" data-goto="seasonal">Ver todos em Sazonais</button>`
+    : `<div class="none">Conferido na AQW Wiki (Rare, Seasonal, Pseudo-Rare), não pela raridade do jogo.</div>
+       <button class="btn btn-sm" data-goto="seasonal">Conferir em Sazonais</button>`;
 }
 
 /* ---------------- tabela de itens ---------------- */
@@ -632,6 +640,7 @@ async function loadData() {
   $("#char-line").textContent = d
     ? `${d.character || "Personagem desconhecido"} · ${d.capturedAt === "ao vivo" ? "ao vivo" : new Date(d.capturedAt).toLocaleString("pt-BR")}`
     : "Nenhuma captura carregada";
+  renderHud();
   renderHighlights();
   setupFilters();
   renderTable();
@@ -639,6 +648,29 @@ async function loadData() {
 }
 
 $("#capture-select").addEventListener("change", (e) => { state.source = e.target.value; loadData(); });
+
+// Placa do personagem no topo: nível, XP, gold, AC e espaço da mochila.
+const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : fmt(n));
+function renderHud() {
+  const d = state.data, p = d?.player || {};
+  $("#hud-name").textContent = d ? d.character || "Personagem desconhecido" : "Nenhum herói";
+  $("#hud-level").firstChild.textContent = p.level ?? "?";
+  const xp = p.expToLevel ? Math.min(100, (p.exp / p.expToLevel) * 100) : 0;
+  $("#hud-xp").style.width = `${xp}%`;
+  $("#hud-xp").parentElement.title = p.expToLevel ? `XP: ${fmt(p.exp)} / ${fmt(p.expToLevel)}` : "XP";
+  if (!d) { $("#hud-res").innerHTML = ""; return; }
+  const bag = (d.cleanup?.slots || []).find((s) => s.label === "Inventário");
+  const res = [];
+  if (p.gold != null) res.push(`<span class="res gold" title="Gold: ${fmt(p.gold)}"><i>G</i>${short(p.gold)}</span>`);
+  if (p.coins != null) res.push(`<span class="res ac" title="AdventureCoins: ${fmt(p.coins)}"><i>AC</i>${fmt(p.coins)}</span>`);
+  if (bag) {
+    const full = bag.max && bag.used >= bag.max;
+    res.push(`<span class="res bag ${full ? "full" : ""}" data-goto="cleanup" style="cursor:pointer"
+      title="Itens no inventário (${fmt(bag.classes || 0)} classes, ${fmt(bag.ac || 0)} AC). Clique para abrir a Limpeza.">
+      <i>⚔</i>${fmt(bag.used)}${bag.max ? `<small>/${fmt(bag.max)}</small>` : ""}</span>`);
+  }
+  $("#hud-res").innerHTML = res.join("");
+}
 
 /* ---------------- captura ---------------- */
 const STEPS = [

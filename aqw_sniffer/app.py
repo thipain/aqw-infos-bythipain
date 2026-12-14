@@ -23,10 +23,11 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .analysis import (BOOST_LABELS, CLASS_RANKS, SLOT_LABELS, analyze, best_gear, class_rank, diff,
-                       faction_list, normalize, parse_boosts)
+                       faction_list, normalize, owned, parse_boosts)
 from .badges import CHARPAGE_TTL, charpage_cache, charpage_image, fetch_badges, fetch_charpage
 from .bank_import import BankImporter, default_exports_dir
 from .collector import Collector
+from .discard import check_inventory
 from .planner import Planner, norm_name
 from .translate import Translator
 from .wiki import WikiClient, bundled_packs
@@ -386,11 +387,43 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
 
     def _load(path: str | None) -> dict:
         if path:
-            return json.loads(_safe_path(path).read_text(encoding="utf-8"))
+            data = json.loads(_safe_path(path).read_text(encoding="utf-8"))
+            return _fill_missing(data, _safe_path(path))
         live = session.live_sections()
         if not live:
             raise HTTPException(404, "Nenhuma captura em andamento")
-        return live
+        return _fill_missing(live, None)
+
+    def _fill_missing(data: dict, own: Path | None) -> dict:
+        """O inventário e a casa só chegam no login. Captura ligada com o jogo já aberto (ou só com o banco
+        do Skua) fica sem eles: usa os da captura anterior mais recente do personagem que tiver, e avisa."""
+        character = data.get("character")
+        secs = data.setdefault("sections", {})
+        missing = [s for s in ("inventory", "house", "bank") if not secs.get(s)]
+        if not character or not missing:
+            return data
+        folder = out_dir / re.sub(r"[^\w\-]", "_", character)
+        files = sorted(folder.glob("captura_*.json"), key=lambda p: -p.stat().st_mtime)
+        filled = {}
+        for f in files:
+            if own is not None and f.resolve() == own.resolve():
+                continue
+            if not missing:
+                break
+            try:
+                other = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            for s in list(missing):
+                lst = [i for i in (other.get("sections") or {}).get(s) or [] if owned(i, s)]
+                if lst:
+                    secs[s] = lst
+                    filled[s] = other.get("bank_imported_at") if s == "bank" and other.get("bank_imported_at") \
+                        else other.get("captured_at")
+                    missing.remove(s)
+        if filled:
+            data["filled"] = filled
+        return data
 
     def _profile(character: str | None, data: dict) -> dict:
         """Gold/espaços e reputação da própria captura; se faltar, da captura mais recente que tiver."""
@@ -425,7 +458,7 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
         data = _load(path)
         character = data.get("character")
         prof = _profile(character, data)
-        body = json.dumps({"character": character, "capturedAt": data.get("captured_at"),
+        body = json.dumps({"character": character, "capturedAt": data.get("captured_at"), "filled": data.get("filled"),
                            **analyze(data.get("sections", {}), prof["player"], prof["factions"])},
                           ensure_ascii=False).encode("utf-8")
         if path:
@@ -547,6 +580,43 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
             plan_jobs.pop(key, None)
         if job["result"].get("error") == "failed":
             raise HTTPException(502, f"Não consegui montar o plano: {job['result']['message']}")
+        return job["result"]
+
+    discard_jobs: dict[str, dict] = {}
+
+    @app.get("/api/cleanup/check")
+    def cleanup_check(path: str | None = None, refresh: bool = False, scope: str = "discard"):
+        """Confere na wiki cada item: o que dá para descartar sem perder de vez (scope=discard, só o
+        inventário) ou o que não volta mais (scope=all, a conta toda). Roda em segundo plano (a interface
+        pergunta de novo) e o resultado fica guardado até a captura mudar."""
+        scope = scope if scope in ("all", "bank") else "discard"
+        data = _load(path)
+        secs = data.get("sections", {})
+        wanted = {"all": ("inventory", "bank", "house"), "bank": ("bank",)}.get(scope, ("inventory",))
+        raw = [(it, sec) for sec in wanted for it in secs.get(sec, []) if owned(it, sec)]
+        stamp = json.dumps(sorted((sec, str(i.get("CharItemID") or i.get("ItemID")), i.get("iQty")) for i, sec in raw))
+        key = f"{scope}:{path or 'live'}"
+        with plan_lock:
+            job = discard_jobs.get(key)
+            if refresh or not job or job["stamp"] != stamp or (job["done"] and job["result"].get("error")):
+                job = {"stamp": stamp, "done": False, "n": 0, "total": 0, "result": None}
+                discard_jobs[key] = job
+                prof = _profile(data.get("character"), data)
+                items = [normalize(it, sec) for it, sec in raw]
+
+                def work(job=job, items=items, player=prof["player"]):
+                    try:
+                        result = check_inventory(wiki, items, player, scope=scope,
+                                                 progress=lambda n, t: job.update(n=n, total=t))
+                    except Exception as e:
+                        result = {"error": str(e)}
+                    job.update(done=True, result=result)
+
+                threading.Thread(target=work, daemon=True).start()
+        if not job["done"]:
+            return {"running": True, "n": job["n"], "total": job["total"]}
+        if job["result"].get("error"):
+            raise HTTPException(502, f"Não consegui conferir na wiki: {job['result']['error']}")
         return job["result"]
 
     @app.get("/api/dailies")

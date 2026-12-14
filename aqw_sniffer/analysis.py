@@ -187,6 +187,30 @@ def best_gear(items: list[dict]) -> list[dict]:
     return out
 
 
+# O cliente novo do jogo (out/2026) separa a mochila em bolsas: classes têm a sua, consumíveis,
+# itens de quest e recursos vão para a bolsa "Misc", e itens de casa para a casa. Só o resto
+# ("bag") gasta os espaços da mochila. Item AC também não gasta espaço (banco e mochila).
+MISC_TYPES = {"Item", "Quest Item", "Resource", "Misc"}
+HOUSE_TYPES = {"House", "Wall Item", "Floor Item"}
+
+
+def pool(item: dict) -> str:
+    t = item.get("type")
+    if t == "Class":
+        return "class"
+    if t in MISC_TYPES:
+        return "misc"
+    if t in HOUSE_TYPES:
+        return "house"
+    return "bag"
+
+
+def uses_slot(item: dict) -> bool:
+    """Gasta um espaço da mochila (inventário) ou do banco."""
+    return pool(item) == "bag" and not item.get("ac") if item.get("section") == "inventory" \
+        else pool(item) != "class" and not item.get("ac")
+
+
 def cleanup(items: list[dict], player: dict | None) -> dict:
     by_item: dict[Any, list[dict]] = {}
     for i in items:
@@ -197,8 +221,6 @@ def cleanup(items: list[dict], player: dict | None) -> dict:
          "where": [SECTION_LABELS.get(x["section"], x["section"]) for x in lst]}
         for lst in by_item.values() if len(lst) > 1
     ]
-    zero_value = [i for i in items if i["cost"] == 0 and not i["ac"] and not i["isRare"]
-                  and i["section"] != "house" and i["type"] not in ("Class", "Item", "Quest Item")]
     bank_resources = [i for i in items if i["section"] == "bank"
                       and i["type"] in ("Item", "Quest Item") and i["stack"] > 1]
     p = player or {}
@@ -206,12 +228,23 @@ def cleanup(items: list[dict], player: dict | None) -> dict:
     def count(sec: str) -> int:
         return sum(1 for i in items if i["section"] == sec)
 
+    inv = [i for i in items if i["section"] == "inventory"]
+    bank = [i for i in items if i["section"] == "bank"]
+    # Item AC não ocupa espaço no banco (conferido: 1.557 itens no banco, 140 não-AC, limite 140).
+    bank_ac = sum(1 for i in bank if i["ac"])
     slots = [
-        {"label": "Inventário", "used": count("inventory"), "max": p.get("bagSlots")},
-        {"label": "Banco", "used": count("bank"), "max": p.get("bankSlots")},
+        {"label": "Inventário", "used": sum(1 for i in inv if uses_slot(i)), "max": p.get("bagSlots"),
+         "total": len(inv), "classes": sum(1 for i in inv if pool(i) == "class"),
+         "misc": sum(1 for i in inv if pool(i) == "misc"),
+         "free": sum(1 for i in inv if pool(i) == "bag" and i["ac"])},
+        {"label": "Banco", "used": len(bank) - bank_ac, "max": p.get("bankSlots"), "free": bank_ac},
         {"label": "Casa", "used": count("house"), "max": p.get("houseSlots")},
     ]
-    return {"duplicates": duplicates, "zeroValue": zero_value, "bankResources": bank_resources, "slots": slots}
+    # Itens AC do inventário (menos o que está equipado) podem ir para o banco sem gastar espaço lá.
+    # Classe não vai mais para o banco no cliente novo.
+    ac_to_bank = [i for i in inv if i["ac"] and not i["equipped"] and i["type"] != "Class"]
+    return {"duplicates": duplicates, "bankResources": bank_resources, "slots": slots,
+            "acToBank": {"count": len(ac_to_bank), "classes": sum(1 for i in ac_to_bank if i["type"] == "Class")}}
 
 
 def diff(old: dict[str, list[dict]], new: dict[str, list[dict]],
@@ -265,9 +298,14 @@ def diff(old: dict[str, list[dict]], new: dict[str, list[dict]],
     }
 
 
+def owned(it: dict, section: str) -> bool:
+    """Capturas antigas guardavam no inventário fichas de itens de loja/recompensa (sem CharItemID)."""
+    return not (section == "inventory" and it.get("CharItemID") is None and it.get("iQty") is None)
+
+
 def analyze(sections: dict[str, list[dict]], player: dict | None = None,
             factions: list[dict] | None = None) -> dict[str, Any]:
-    items = [normalize(it, sec) for sec, lst in sections.items() for it in lst]
+    items = [normalize(it, sec) for sec, lst in sections.items() for it in lst if owned(it, sec)]
 
     def _dmgall(i: dict) -> int:
         return next((b["pct"] for b in i["boosts"] if b["key"] == "dmgall"), 0)

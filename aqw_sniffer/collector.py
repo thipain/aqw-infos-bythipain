@@ -31,6 +31,9 @@ SECTION_LABELS = {"inventory": "Inventário", "bank": "Banco", "house": "Casa"}
 
 # Mensagens com itens que não são inventário (drops no chão, ganho de quantidade).
 IGNORED_CMDS = {"dropItem", "addItems", "getDrop", "equipItem", "unequipItem"}
+# Itens que saem do inventário ou trocam de lugar enquanto você joga.
+REMOVE_CMDS = {"sellItem", "removeItem"}
+MOVE_CMDS = {"bankFromInv": ("inventory", "bank"), "bankToInv": ("bank", "inventory")}
 
 
 def _as_item_list(value: Any) -> list[dict] | None:
@@ -66,6 +69,7 @@ class Collector:
         self.on_event = on_event
         self.character: str | None = None
         self.sections: dict[str, dict[int, dict]] = {}
+        self.defs: dict[int, dict] = {}  # fichas de itens que não estão com você (loja, recompensa)
         self.cmds_seen: Counter[str] = Counter()
         self.factions: list[dict] = []
         self.player: dict[str, Any] = {}
@@ -116,6 +120,9 @@ class Collector:
             pass  # o painel de farm nunca derruba a captura
         if msg.cmd in ("equipItem", "unequipItem"):
             self._equip(msg.cmd, o)
+        if msg.cmd in REMOVE_CMDS or msg.cmd in MOVE_CMDS or msg.cmd == "bankSwapInv":
+            self._inventory_change(msg.cmd, o)
+            return
         self._read_profile(msg.cmd, o)
         if msg.cmd in IGNORED_CMDS:
             return
@@ -192,7 +199,57 @@ class Collector:
             for it in bucket.values():
                 if it.get("ItemID") == item_id:
                     return it
+        return self.defs.get(item_id)
+
+    # ---------- vender, descartar, banco ----------
+    def _find(self, section: str, o: dict) -> tuple[object, dict] | None:
+        bucket = self.sections.get(section, {})
+        cid = o.get("CharItemID")
+        if cid is not None:
+            for k, it in bucket.items():
+                if str(it.get("CharItemID")) == str(cid):
+                    return k, it
+        iid = o.get("ItemID")
+        if iid is not None:
+            for k, it in bucket.items():
+                if str(it.get("ItemID")) == str(iid):
+                    return k, it
         return None
+
+    def _inventory_change(self, cmd: str, o: dict) -> None:
+        """Tira da lista o que foi vendido/descartado e move o que foi para o banco (ou voltou dele)."""
+        if o.get("bitSuccess") in (0, "0", False) or o.get("bSuccess") in (0, "0", False):
+            return
+        if cmd in REMOVE_CMDS:
+            hit = self._find("inventory", o)
+            if not hit:
+                return
+            key, it = hit
+            qty, stack = int(it.get("iQty") or 0), int(it.get("iStk") or 1)
+            take = o.get("iQty")
+            if stack > 1 and take is not None and 0 < int(take) < qty:
+                it["iQty"] = qty - int(take)
+            else:
+                del self.sections["inventory"][key]
+            self.on_event(f"Inventário: saiu {it.get('sName')} ({'vendido' if cmd == 'sellItem' else 'descartado'})")
+        elif cmd in MOVE_CMDS:
+            src, dst = MOVE_CMDS[cmd]
+            self._move(src, dst, o)
+        else:  # bankSwapInv: um vai para o banco e outro volta
+            self._move("inventory", "bank", o.get("invItem") if isinstance(o.get("invItem"), dict) else
+                       {"CharItemID": o.get("invItemID"), "ItemID": o.get("invItemID")})
+            self._move("bank", "inventory", o.get("bankItem") if isinstance(o.get("bankItem"), dict) else
+                       {"CharItemID": o.get("bankItemID"), "ItemID": o.get("bankItemID")})
+        self.save()
+
+    def _move(self, src: str, dst: str, o: dict) -> None:
+        hit = self._find(src, o)
+        if not hit:
+            return
+        key, it = hit
+        del self.sections[src][key]
+        self.sections.setdefault(dst, {})[key] = it
+        self.on_event(f"{it.get('sName')}: {SECTION_LABELS[src]} -> {SECTION_LABELS[dst]}")
 
     def inventory_qty(self, item_id: int) -> int | None:
         for it in self.sections.get("inventory", {}).values():
@@ -220,6 +277,14 @@ class Collector:
         self.on_event(f"Personagem detectado: {name}")
 
     def _add_items(self, section: str, items: list[dict], cmd: str | None) -> None:
+        if section == "inventory":
+            # Sem CharItemID é só a ficha do item (loja, recompensa), não algo que você tem.
+            for it in items:
+                if it.get("CharItemID") is None and it.get("ItemID") is not None:
+                    self.defs[it["ItemID"]] = it
+            items = [it for it in items if it.get("CharItemID") is not None]
+            if not items:
+                return
         bucket = self.sections.setdefault(section, {})
         before = len(bucket)
         for it in items:

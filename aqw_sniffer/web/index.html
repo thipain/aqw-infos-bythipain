@@ -10,23 +10,36 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<div class="shell">
-  <aside class="sidebar" id="sidebar">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 6v11M8.5 9.5h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-      </span>
-      <div class="brand-text">
-        <h1>AQW Infos</h1>
-        <p id="char-line">Nenhuma captura carregada</p>
-      </div>
+<header class="hud">
+  <button class="menu-btn" id="menu-btn" aria-label="Abrir menu">
+    <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+  <div class="hud-brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 4v13M8 8h8M12 17l-2 3h4l-2-3Z" stroke-width="2"/></svg>
+    </span>
+    <h1 class="hud-title">AQW Infos<small>Diário do herói</small></h1>
+  </div>
+  <div class="hud-plate">
+    <div class="hud-level" id="hud-level">?<small>LVL</small></div>
+    <div class="hud-who">
+      <div class="hud-name" id="hud-name">Nenhum herói</div>
+      <p id="char-line">Nenhuma captura carregada</p>
+      <div class="hud-xp" title="XP"><span id="hud-xp"></span></div>
     </div>
-
+  </div>
+  <div class="hud-res" id="hud-res"></div>
+  <div class="hud-actions">
     <button class="quick-btn" id="quick-btn" title="Busca rápida (Ctrl+K)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <span>Buscar item, quest, tela...</span><kbd>Ctrl K</kbd>
     </button>
+    <button id="capture-btn" class="btn btn-accent">Iniciar captura</button>
+  </div>
+</header>
 
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
     <nav class="nav" aria-label="Seções">
       <span class="nav-label">Personagem</span>
       <button class="nav-item active" data-tab="highlights">
@@ -90,7 +103,6 @@
         <span>Captura carregada</span>
         <select id="capture-select" aria-label="Captura carregada"></select>
       </label>
-      <button id="capture-btn" class="btn btn-accent">Iniciar captura</button>
       <label class="field">
         <span>Tema</span>
         <select id="theme-select" aria-label="Tema">
@@ -106,9 +118,6 @@
 
   <div class="main-col">
     <header class="pagehead">
-      <button class="menu-btn" id="menu-btn" aria-label="Abrir menu">
-        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-      </button>
       <div>
         <h2 id="page-title">Destaques</h2>
         <p id="page-sub" class="muted">O que vale a pena olhar no seu personagem</p>
@@ -336,6 +345,11 @@
       <!-- LIMPEZA -->
       <section id="tab-cleanup" class="panel">
         <div class="stats" id="slots"></div>
+        <article class="card wide discard-card">
+          <header><h3>O que dá para descartar (inventário e banco)</h3>
+            <span class="hint">Cada item é conferido na página dele na AQW Wiki (etiquetas Rare, Seasonal, Pseudo-Rare, AC, Legend e cada lugar onde ele cai ou é vendido). Classes e itens equipados ficam de fora.</span></header>
+          <div id="dc-out"></div>
+        </article>
         <div class="grid">
           <article class="card">
             <header><h3>Duplicados</h3><span class="hint">Mesmo item em mais de um lugar</span></header>
@@ -344,10 +358,6 @@
           <article class="card">
             <header><h3>Recursos parados no banco</h3><span class="hint">Quests só contam o que está no inventário</span></header>
             <div id="cl-bank" class="list"></div>
-          </article>
-          <article class="card wide">
-            <header><h3>Sem valor de venda</h3><span class="hint">Grátis, não-AC e não-raros: geralmente dá para pegar de novo. Confira antes de vender.</span></header>
-            <div id="cl-zero" class="list"></div>
           </article>
         </div>
       </section>

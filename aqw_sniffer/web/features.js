@@ -574,32 +574,169 @@ tabHooks.gear = renderGear;
 
 /* ================= limpeza ================= */
 function renderCleanup() {
-  if (needData("#cl-zero")) return;
+  if (needData("#dc-out")) return;
   const c = state.data.cleanup;
   $("#slots").innerHTML = c.slots.map((s) => `
     <div class="stat"><div class="v">${fmt(s.used)}${s.max ? `<span class="muted small"> / ${fmt(s.max)}</span>` : ""}</div>
-      <div class="l">${s.label}${s.max ? "" : " (limite chega no login)"}</div>${s.max ? bar(pct(s.used, s.max), s.used >= s.max) : ""}</div>`).join("");
+      <div class="l">${s.label}${s.max ? "" : " (limite chega no login)"}${s.total != null ? ` · fora da conta: ${fmt(s.classes)} classes, ${fmt(s.misc)} Misc (consumíveis, quest, recursos)${s.free ? `, ${fmt(s.free)} AC` : ""}` : s.free ? ` · +${fmt(s.free)} AC (não ocupam espaço)` : ""}</div>${s.max ? bar(pct(s.used, s.max), s.used >= s.max) : ""}</div>`).join("");
   $("#cl-dup").innerHTML = c.duplicates.map((d) => `
     <div class="row" data-id="${esc(d.id)}"><div><div class="name">${esc(d.name)}</div><div class="sub">${esc(d.type)}</div></div>
       <div class="right"><span class="tag">${d.where.map(esc).join(" + ")}</span></div></div>`).join("") || `<div class="none">Nenhum duplicado.</div>`;
   $("#cl-bank").innerHTML = c.bankResources.map((i) => row(i, `${fmt(i.qty)}${i.stack > 1 ? `<span class="muted"> / ${fmt(i.stack)}</span>` : ""}`)).join("") || `<div class="none">Nenhum recurso parado no banco.</div>`;
-  $("#cl-zero").innerHTML = c.zeroValue.map((i) => row(i, `<span class="tag">${esc(i.type)}</span>`)).join("") || `<div class="none">Nada aqui.</div>`;
+  if (dcState.data[dcState.where]) drawDiscard(); else checkDiscard();
 }
 tabHooks.cleanup = renderCleanup;
+
+// O que dá para descartar: cada item conferido na wiki (no servidor, em segundo plano).
+const DC_GROUPS = [
+  ["safe", "Pode descartar", "A wiki mostra um jeito de pegar de novo que não é raro, sazonal, temporário, AC nem só para membros.", "ok"],
+  ["seasonal", "Só volta no evento", "Dá para pegar de novo, mas só quando o evento voltar.", "warn"],
+  ["caution", "Pensar duas vezes", "Volta, mas custa AC, precisa ser membro ou vai sair do jogo.", "warn"],
+  ["check", "Conferir antes", "Não deu para confirmar na wiki: abra a página e veja você mesmo.", "muted"],
+  ["keep", "Não descarte", "Rare: não dá mais para conseguir.", "bad"],
+];
+// where: "discard" = inventário, "bank" = banco (só o que ocupa espaço lá: item AC não ocupa).
+const dcState = { seq: 0, where: "discard", data: {}, open: { safe: true, keep: true }, mats: true };
+
+// Pergunta ao servidor até a checagem na wiki terminar (scope: "discard" = inventário, "all" = conta toda).
+let checkCache = {};
+async function wikiCheck(scope, refresh, onProgress) {
+  const key = `${scope}:${state.source || "live"}`;
+  if (!refresh && checkCache[key]) return checkCache[key];
+  const params = new URLSearchParams({ scope });
+  if (state.source) params.set("path", state.source);
+  if (refresh) params.set("refresh", "1");
+  for (;;) {
+    const r = await api(`/api/cleanup/check?${params}`);
+    params.delete("refresh");
+    if (!r.running) return (checkCache[key] = r);
+    onProgress?.(r);
+    await new Promise((ok) => setTimeout(ok, 700));
+  }
+}
+const checkMsg = (r) => `Conferindo seus itens na wiki: ${r.n} de ${r.total || "?"}... (a primeira vez baixa as páginas que faltam; depois fica salvo)`;
+
+async function checkDiscard(refresh = false) {
+  const out = $("#dc-out");
+  const seq = ++dcState.seq;
+  const where = dcState.where;
+  out.innerHTML = dcSwitch() + `<div class="wiki-loading" id="dc-loading">Conferindo seus itens na wiki...</div>`;
+  bindSwitch();
+  try {
+    const r = await wikiCheck(where, refresh, (pr) => { if (seq === dcState.seq) $("#dc-loading").textContent = checkMsg(pr); });
+    if (seq !== dcState.seq) return;
+    dcState.data[where] = r;
+    drawDiscard();
+  } catch {
+    if (seq === dcState.seq) out.innerHTML = `<div class="none">Não consegui conferir agora (sem captura do inventário ou sem acesso à wiki).</div>`;
+  }
+}
+
+// Materiais e itens intermediários dos seus planos (Planejador) e do objetivo fixado.
+function planNeeds() {
+  const map = new Map();
+  const add = (name, plan) => { const k = normName(name); if (!map.has(k)) map.set(k, plan); };
+  (store.get(`plans:${charKey()}`, []) || []).forEach((pl) => (pl.mats || []).forEach((m) => add(m, pl.name)));
+  const goal = store.get(`farmGoal:${charKey()}`, null);
+  if (goal) goal.mats.forEach((m) => add(m.name, goal.name));
+  return map;
+}
+
+// Escolhe o que limpar: inventário ou banco.
+function dcSwitch() {
+  const slots = state.data?.cleanup?.slots || [];
+  const lbl = (name) => { const s = slots.find((x) => x.label === name); return s?.max ? ` <span class="muted">${fmt(s.used)}/${fmt(s.max)}</span>` : ""; };
+  return `<div class="dc-switch">
+    <button class="btn btn-sm ${dcState.where === "discard" ? "on" : ""}" data-where="discard">Inventário${lbl("Inventário")}</button>
+    <button class="btn btn-sm ${dcState.where === "bank" ? "on" : ""}" data-where="bank">Banco${lbl("Banco")}</button></div>`;
+}
+function bindSwitch() {
+  $$("#dc-out [data-where]").forEach((b) => b.addEventListener("click", () => {
+    if (dcState.where === b.dataset.where) return;
+    dcState.where = b.dataset.where;
+    if (dcState.data[dcState.where]) drawDiscard(); else checkDiscard();
+  }));
+}
+
+function drawDiscard() {
+  const inBank = dcState.where === "bank";
+  const r = dcState.data[dcState.where];
+  // Itens que um plano seu usa saem de "Pode descartar" (a wiki não sabe o que você está farmando).
+  const needs = planNeeds();
+  const g = Object.fromEntries(Object.entries(r.groups).map(([k, v]) => [k, v.map((i) => ({ ...i }))]));
+  g.safe = g.safe.filter((i) => {
+    const plan = needs.get(normName(i.name));
+    if (!plan) return true;
+    g.caution.unshift({ ...i, status: "caution", plan, reason: `Você precisa dele para o plano “${plan}”` });
+    return false;
+  });
+  const n = (k) => g[k].length;
+  const sl = r.slots;
+  const bank = (state.data?.cleanup?.slots || []).find((x) => x.label === "Banco");
+  const toBank = n("seasonal") + n("caution") + n("keep");
+  const acTo = state.data?.cleanup?.acToBank;
+  const bankFull = bank?.max && bank.used >= bank.max;
+  const hasBank = bank && (bank.used || bank.free);
+  const acHint = acTo?.count ? ` Item AC não ocupa espaço no banco: <b>${acTo.count}</b> itens AC do seu inventário${acTo.classes ? ` (${acTo.classes} classes)` : ""} podem ir para lá sem gastar nada.` : "";
+  const bankLine = inBank
+    ? `<div class="dc-bank">Banco: <b>${fmt(bank?.used || 0)}</b>${bank?.max ? ` de ${fmt(bank.max)}` : ""} espaços usados${bank?.free ? ` · mais ${fmt(bank.free)} itens AC que não ocupam espaço (não aparecem aqui)` : ""}.
+       ${bankFull ? "<b>Banco cheio:</b> descarte daqui o que pode sair para abrir espaço." : ""}</div>`
+    : `<div class="dc-bank"><b>${toBank}</b> itens que não convém descartar podem ir para o <b>banco</b>.
+       ${hasBank ? `Banco: ${fmt(bank.used)}${bank.max ? ` de ${fmt(bank.max)}` : ""} espaços${bankFull ? " (cheio: limpe o banco também, no botão Banco acima)" : ""}.` :
+         "O banco desta captura está vazio: rode o script do Skua (veja o README) para o app ver o banco."}${acHint}</div>`;
+  const what = inBank ? "do banco " : "";
+  const limit = sl.max ? ` <span class="muted">· ${inBank ? "banco" : "inventário"} com ${fmt(sl.used)} itens, limite ${fmt(sl.max)}</span>` : "";
+  const left = inBank
+    ? `${r.skipped.classes} classes e ${fmt(r.skipped.ac || 0)} itens AC ficaram de fora`
+    : `${r.skipped.classes} classes e ${r.skipped.equipped} equipados ficaram de fora`;
+  const empty = inBank && !r.checked
+    ? `<div class="none">${hasBank ? "Nada no banco ocupa espaço." : "O banco desta captura está vazio: rode o script do Skua (veja o README) para o app ver o banco."}</div>` : "";
+  const top = dcSwitch() + `
+    <div class="dc-summary">
+      <div class="dc-headline"><b class="dc-big ok">${n("safe")}</b> itens ${what}podem sair sem risco${limit}</div>
+      <div class="muted small">${r.checked} conferidos · ${left}${r.member ? "" : " · você não é membro agora, então item que só volta para membro conta como risco"}${needs.size ? ` · ${needs.size} materiais dos seus planos protegidos` : " · abra seus planos no Planejador para protegermos os materiais deles"}</div>
+      ${bankLine}
+      <div class="dc-tools">
+        <label class="toggle"><input type="checkbox" id="dc-mats" ${dcState.mats ? "checked" : ""}> Mostrar materiais (itens que acumulam)</label>
+        <button class="btn btn-sm" id="dc-refresh">Conferir de novo</button>
+      </div>
+    </div>${empty}`;
+  const body = DC_GROUPS.map(([k, title, hint, tone]) => {
+    const list = g[k].filter((i) => dcState.mats || !i.material);
+    if (!g[k].length) return "";
+    const open = dcState.open[k] ?? false;
+    return `<details class="dc-group ${tone}" data-k="${k}" ${open ? "open" : ""}>
+      <summary><span class="dc-dot"></span><b>${title}</b> <span class="muted">(${list.length}${list.length !== n(k) ? ` de ${n(k)}` : ""})</span><span class="hint">${hint}${k !== "safe" && !inBank ? " Prefira guardar no banco." : ""}</span></summary>
+      <div class="list">${list.map(dcRow).join("") || `<div class="none">Só materiais aqui (marque "Mostrar materiais").</div>`}</div>
+    </details>`;
+  }).join("");
+  $("#dc-out").innerHTML = top + body;
+  $("#dc-refresh").addEventListener("click", () => checkDiscard(true));
+  bindSwitch();
+  $("#dc-mats").addEventListener("change", (e) => { dcState.mats = e.target.checked; drawDiscard(); });
+  $$("#dc-out details").forEach((d) => d.addEventListener("toggle", () => { dcState.open[d.dataset.k] = d.open; }));
+}
+
+function dcRow(i) {
+  const tags = [];
+  if (i.material) tags.push(`<span class="tag">${fmt(i.qty)}${i.stack > 1 ? ` / ${fmt(i.stack)}` : ""}</span>`);
+  if (i.plan) tags.push(`<span class="tag equip">plano</span>`);
+  if (i.usedIn) tags.push(`<span class="tag" title="A wiki diz que ele é usado em merge ou quest">usado em merge/quest</span>`);
+  if (i.ac) tags.push(`<span class="tag ac">AC</span>`);
+  if (i.member) tags.push(`<span class="tag member">Member</span>`);
+  const name = i.slug ? `<a href="#" data-wiki="${esc(i.slug)}">${esc(i.name)}</a>` : esc(i.name);
+  const how = i.recover ? ` · <span class="muted">pegar de novo: ${esc(i.recover)}</span>` : "";
+  return `<div class="row dc-row"><div style="min-width:0"><div class="name">${name}</div>
+    <div class="sub">${esc(i.type)} · ${esc(i.reason)}${how}</div></div>
+    <div class="right">${tags.join("")}</div></div>`;
+}
+document.addEventListener("data-loaded", () => { dcState.data = {}; checkCache = {}; });
 
 /* ================= sazonais ================= */
 let evTimer = null;
 async function renderSeasonal() {
-  // Itens que não voltam
-  if (state.data) {
-    const groups = {};
-    state.data.highlights.rares.forEach((i) => (groups[i.rarityName] ||= []).push(i));
-    $("#ev-rares").innerHTML = Object.entries(groups).map(([k, list]) =>
-      `<div class="grp">${esc(k)} <span class="muted">(${list.length})</span></div>${list.slice(0, 40).map((i) => row(i)).join("")}`).join("")
-      || `<div class="none">Nenhum item raro identificado.</div>`;
-  } else {
-    $("#ev-rares").innerHTML = `<div class="none">Carregue uma captura.</div>`;
-  }
+  // Itens que não voltam: conferidos na wiki (inventário, banco e casa)
+  if (state.data) renderNoReturn(); else $("#ev-rares").innerHTML = `<div class="none">Carregue uma captura.</div>`;
   // Eventos do mês (calendário montado a partir da wiki)
   clearTimeout(evTimer);
   const ev = await api("/api/events").catch(() => null);
@@ -639,6 +776,45 @@ async function renderSeasonal() {
   $("#ev-list").innerHTML = block(m) + block(next);
 }
 tabHooks.seasonal = renderSeasonal;
+
+const nrState = { seq: 0 };
+// Próximos eventos primeiro: dezembro (agora), janeiro, fevereiro... e os sem mês no fim.
+const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+function monthOrder(label) {
+  const i = MONTHS.indexOf(String(label).split("/")[0]);
+  return i < 0 ? 99 : (i - new Date().getMonth() + 12) % 12;
+}
+async function renderNoReturn(refresh = false) {
+  const box = $("#ev-rares"), seq = ++nrState.seq;
+  box.innerHTML = `<div class="wiki-loading" id="nr-loading">Conferindo seus itens na wiki...</div>`;
+  let r;
+  try {
+    r = await wikiCheck("all", refresh, (pr) => { if (seq === nrState.seq) $("#nr-loading").textContent = checkMsg(pr); });
+  } catch {
+    if (seq === nrState.seq) box.innerHTML = `<div class="none">Não consegui conferir na wiki agora.</div>`;
+    return;
+  }
+  if (seq !== nrState.seq) return;
+  const where = (i) => `${esc(i.type)} · ${SECTION_LABELS[i.section] || esc(i.section)}`;
+  const line = (i) => `<div class="row"><div style="min-width:0">
+      <div class="name">${i.slug ? `<a href="#" data-wiki="${esc(i.slug)}">${esc(i.name)}</a>` : esc(i.name)}</div>
+      <div class="sub">${where(i)}</div></div>
+      <div class="right">${i.ac ? `<span class="tag ac">AC</span>` : ""}${i.equipped ? `<span class="tag equip">equipado</span>` : ""}</div></div>`;
+  const rare = r.groups.keep;
+  const leaving = r.groups.caution.filter((i) => /sair/.test(i.reason));
+  const byMonth = {};
+  r.groups.seasonal.forEach((i) => (byMonth[(i.when || [])[0] || "evento sem mês fixo"] ||= []).push(i));
+  const grp = (title, list) => list.length
+    ? `<div class="grp">${title} <span class="muted">(${list.length})</span></div>${list.map(line).join("")}` : "";
+  const groups = grp("Rare: não voltam mais", rare)
+    + grp("Vão sair do jogo (Pseudo-Rare / Special Offer)", leaving)
+    + Object.entries(byMonth).sort(([a], [b]) => monthOrder(a) - monthOrder(b))
+      .map(([m, list]) => grp(`Sazonais · ${esc(m)}`, list)).join("");
+  box.innerHTML = `<div class="nr-tools muted small">${r.checked} itens da conta conferidos na wiki
+      <button class="link-btn" id="nr-refresh">Conferir de novo</button></div>`
+    + (groups || `<div class="none">Nenhum item raro ou sazonal na conta.</div>`);
+  $("#nr-refresh").addEventListener("click", () => renderNoReturn(true));
+}
 
 /* ================= conquistas que faltam ================= */
 // Dica geral de cada categoria (a página de cada conquista tem o requisito exato).
