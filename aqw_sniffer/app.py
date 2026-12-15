@@ -30,6 +30,7 @@ from .badges import CHARPAGE_TTL, charpage_cache, charpage_image, fetch_badges, 
 from .bank_import import BankImporter, default_exports_dir
 from .collector import Collector
 from .discard import check_inventory
+from . import classes as class_guide
 from .planner import Planner, norm_name
 from .translate import Translator
 from .wiki import WikiClient, bundled_packs
@@ -155,6 +156,7 @@ TOOLTIPS = {
     "nav-items": "Tudo o que você tem: inventário, banco e casa, com filtros.",
     "nav-reputation": "Rank de cada facção e quanto falta para o próximo.",
     "nav-badges": "Conquistas (badges) que ainda faltam na sua conta.",
+    "nav-classes": "Qual classe sua usar para farm, solo, suporte e ultra, e se o enhancement está certo.",
     "nav-history": "O que mudou entre duas capturas (itens ganhos e perdidos).",
     "onboarding": "Assistente de primeira execução: detecta AQW, orienta captura, roda script Skua, escolhe objetivo.",
 }
@@ -191,6 +193,7 @@ SEARCH_COMMANDS = [
     {"trigger": "!clean", "aliases": ["!c"], "label": "Limpeza", "desc": "Abre a aba Limpeza (inventário + banco)", "action": "tab:cleanup"},
     {"trigger": "!daily", "aliases": ["!d"], "label": "Dailies", "desc": "Abre a aba Dailies com checklist do dia", "action": "tab:dailies"},
     {"trigger": "!wiki", "aliases": ["!w"], "label": "Buscar na Wiki", "desc": "Abre a Wiki e busca o termo (ex.: !wiki Legion Revenant)", "action": "tab:wiki", "needs_query": True},
+    {"trigger": "!classes", "aliases": ["!cl"], "label": "Guia de classes", "desc": "Abre o Guia de classes (o que usar para farm, solo, suporte e ultra)", "action": "tab:classes"},
     {"trigger": "!gear", "aliases": ["!ge"], "label": "Equipamento", "desc": "Abre a aba Equipamento (melhores bônus)", "action": "tab:gear"},
     {"trigger": "!season", "aliases": ["!s", "!saz"], "label": "Sazonais", "desc": "Abre a aba Sazonais (eventos do mês)", "action": "tab:seasonal"},
     {"trigger": "!badges", "aliases": ["!b"], "label": "Conquistas", "desc": "Abre a aba Conquistas (badges que faltam)", "action": "tab:badges"},
@@ -767,6 +770,15 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
         return job["result"]
 
     discard_jobs: dict[str, dict] = {}
+
+    @app.get("/api/classes")
+    def classes_guide(path: str | None = None):
+        """Guia de classes: o que usar para farm/solo/suporte/ultra com as classes que você tem,
+        rank de cada uma e o enhancement que o jogo recomenda x o que está nela."""
+        data = _load(path)
+        prof = _profile(data.get("character"), data)
+        return {"character": data.get("character"),
+                **class_guide.build(data.get("sections", {}), prof["player"], class_guide.load_guide(out_dir.parent))}
 
     @app.get("/api/cleanup/check")
     def cleanup_check(path: str | None = None, refresh: bool = False, scope: str = "discard"):

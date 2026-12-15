@@ -93,6 +93,10 @@
         <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M9 15l2 2 4-4"/></svg>
         <span>Dailies</span>
       </button>
+      <button class="nav-item" data-tab="classes">
+        <svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 4 3.5 7 8 8 4.5-1 8-4 8-8V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>Classes</span>
+      </button>
       <button class="nav-item" data-tab="gear">
         <svg viewBox="0 0 24 24"><path d="m14.5 4 5.5 5.5-9 9L5.5 13l9-9ZM4 20l3-3"/></svg>
         <span>Equipamento</span>
@@ -434,6 +438,31 @@
       <section id="tab-gear" class="panel">
         <p class="muted">Para cada tipo de bônus, o melhor item que você tem em cada espaço do equipamento. Clique num item para ver os detalhes.</p>
         <div id="gear" class="grid"></div>
+      </section>
+
+      <!-- GUIA DE CLASSES -->
+      <section id="tab-classes" class="panel">
+        <div class="stats" id="cg-stats"></div>
+        <div id="cg-alerts"></div>
+        <article class="card wide">
+          <header><h3>Para cada tarefa, use</h3>
+            <span class="hint">Suas melhores classes para cada tipo de jogo. Os papéis são sugestão da comunidade (arquivo class_guide.json, editável).</span></header>
+          <div id="cg-best" class="cg-best"></div>
+        </article>
+        <article class="card wide">
+          <header><h3>Suas classes</h3>
+            <span class="hint">O enhancement recomendado vem da descrição da própria classe no jogo. Lucky serve bem para quase tudo.</span></header>
+          <div class="cg-filters">
+            <input id="cg-q" type="search" placeholder="Filtrar classe..." autocomplete="off">
+            <label class="toggle"><input type="checkbox" id="cg-only-guide"> Só as do guia</label>
+            <label class="toggle"><input type="checkbox" id="cg-only-todo"> Só com algo a fazer</label>
+          </div>
+          <div id="cg-list" class="list cg-list"></div>
+        </article>
+        <article class="card wide">
+          <header><h3>Caminho sugerido</h3><span class="hint">Ordem comum de classes, do começo ao fim de jogo. Clique numa que falta para ver como conseguir.</span></header>
+          <div id="cg-path" class="cg-path"></div>
+        </article>
       </section>
 
       <!-- LIMPEZA -->

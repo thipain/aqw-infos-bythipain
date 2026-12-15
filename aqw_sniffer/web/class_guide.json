@@ -1,0 +1,39 @@
+{
+  "_sobre": "Sugestões da comunidade para o Guia de Classes. Pode editar à vontade: 'roles' usa farm, solo, support e ultra; 'tier' vai de 1 (começo) a 4 (fim de jogo). O enhancement recomendado NÃO fica aqui: vem da descrição da própria classe no jogo.",
+  "roles": {
+    "farm": {"label": "Farm", "desc": "Matar vários monstros de uma vez (quests de drop, reputação, gold)"},
+    "solo": {"label": "Solo", "desc": "Bosses e quests difíceis sem grupo"},
+    "support": {"label": "Suporte", "desc": "Em grupo: cura, proteção ou enfraquece o inimigo"},
+    "ultra": {"label": "Ultras (dano)", "desc": "Dano alto em bosses Ultra, em grupo"}
+  },
+  "classes": {
+    "Master Ranger": {"tier": 1, "roles": ["farm"], "note": "Boa para começar a farmar."},
+    "Shaman": {"tier": 1, "roles": ["farm"], "note": "Recupera mana batendo e apanhando; farm simples."},
+    "Oracle": {"tier": 1, "roles": ["support", "solo"], "note": "Cura e sobrevive bem no começo."},
+    "Healer": {"tier": 1, "roles": ["support"], "note": "Cura o grupo."},
+    "Legion DoomKnight": {"tier": 2, "roles": ["farm"], "note": "Farm em área forte para o meio do caminho."},
+    "Blaze Binder": {"tier": 2, "roles": ["farm"], "note": "Farm em área."},
+    "Scarlet Sorceress": {"tier": 2, "roles": ["farm"], "note": "Farm em área."},
+    "ArchFiend": {"tier": 2, "roles": ["solo", "farm"], "note": "Equilibrada para solo e farm."},
+    "Necrotic Chronomancer": {"tier": 3, "roles": ["farm"], "note": "Farm em área muito rápido."},
+    "Void Highlord": {"tier": 3, "roles": ["solo", "farm"], "note": "Sobrevive muito bem sozinha."},
+    "Arcana Invoker": {"tier": 3, "roles": ["farm", "solo"], "note": "Farm e solo fortes."},
+    "Dragon of Time": {"tier": 3, "roles": ["solo", "farm"], "note": "Muito resistente para solo."},
+    "Eternal Inversionist": {"tier": 3, "roles": ["farm"], "note": "Farm em área."},
+    "Chrono ShadowSlayer": {"tier": 3, "roles": ["farm", "solo"], "note": "Farm e solo."},
+    "ArchPaladin": {"tier": 3, "roles": ["support", "solo"], "note": "Cura e proteção; aguenta solo."},
+    "Yami no Ronin": {"tier": 3, "roles": ["solo", "ultra"], "note": "Dano alto em um alvo."},
+    "Legion Revenant": {"tier": 4, "roles": ["farm", "support"], "note": "Uma das melhores para farm e muito usada como suporte em grupo."},
+    "Lord of Order": {"tier": 4, "roles": ["support"], "note": "Suporte de grupo muito usado em Ultras."},
+    "StoneCrusher": {"tier": 4, "roles": ["support"], "note": "Enfraquece o boss para o grupo em Ultras."},
+    "Archmage": {"tier": 4, "roles": ["ultra", "solo"], "note": "Dano muito alto."},
+    "Verus DoomKnight": {"tier": 4, "roles": ["ultra", "solo"], "note": "Dano alto em boss."},
+    "Chaos Avenger": {"tier": 4, "roles": ["ultra"], "note": "Dano alto em Ultras."}
+  },
+  "path": [
+    {"title": "Começo", "desc": "Classes simples para aprender e farmar os primeiros níveis.", "classes": ["Master Ranger", "Shaman", "Oracle"]},
+    {"title": "Primeiro farm forte", "desc": "Acelera quests de drop e reputação.", "classes": ["Legion DoomKnight", "Blaze Binder", "Scarlet Sorceress", "ArchFiend"]},
+    {"title": "Meio de jogo", "desc": "Solo de bosses e farm rápido.", "classes": ["Void Highlord", "Arcana Invoker", "Dragon of Time", "Necrotic Chronomancer", "Eternal Inversionist", "Chrono ShadowSlayer"]},
+    {"title": "Fim de jogo", "desc": "Ultras e grupos.", "classes": ["Legion Revenant", "Lord of Order", "StoneCrusher", "Archmage", "Verus DoomKnight", "Chaos Avenger"]}
+  ]
+}
