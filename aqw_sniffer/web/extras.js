@@ -332,6 +332,8 @@ setInterval(() => {
 
 /* ================= busca rápida (Ctrl+K) ================= */
 const pal = { items: [], i: 0, seq: 0, timer: null };
+// Os comandos ! (searchCommandsCache, parsePaletteQuery, executePaletteCommand...) ficam no app.js.
+
 function openPalette() {
   $("#palette").hidden = false;
   $("#palette-q").value = "";
@@ -359,26 +361,54 @@ $("#palette-q").addEventListener("keydown", (e) => {
     palDraw();
   } else if (e.key === "Enter") {
     e.preventDefault();
+    // Se for um comando, executa direto
+    const raw = e.target.value.trim();
+    if (raw.startsWith("!")) {
+      const parsed = parsePaletteQuery(raw);
+      if (executePaletteCommand(parsed.cmd, parsed.query)) return;
+    }
     palRun(pal.i);
   } else if (e.key === "Escape") {
     closePalette();
   }
 });
 
-function palRender(raw) {
-  const q = raw.trim(), f = fold(q);
+async function palRender(raw) {
+  const q = raw.trim();
+  const parsed = parsePaletteQuery(q);
+  const f = fold(parsed.query);
+
+  // Se for comando, mostra sugestões de comandos
+  if (parsed.type === "command") {
+    if (!searchCommandsCache) await loadSearchCommands();
+    const matches = searchCommandsCache.commands.filter((c) =>
+      c.trigger.startsWith(parsed.cmd) || c.aliases?.some((a) => a.startsWith(parsed.cmd)));
+    if (matches.length) {
+      pal.items = matches.map((c) => ({
+        kind: "Comando", title: c.trigger, sub: `${c.label} — ${c.desc}`,
+        run: () => executePaletteCommand(c.trigger, parsed.query),
+      }));
+      pal.i = 0;
+      palDraw();
+      return;
+    }
+    // Comando não encontrado: cai pra busca normal
+  }
+
   const out = [];
-  if (f.length >= 2) {
+  if (parsed.type === "normal" && f.length >= 2) {
     (state.data?.items || []).filter((i) => fold(i.name).includes(f)).slice(0, 8).forEach((i) => out.push({
       kind: "Seu item", title: i.name,
       sub: `${i.type} · ${SECTION_LABELS[i.section] || i.section}${i.stack > 1 ? ` · ${fmt(i.qty)}` : ""}`,
       run: () => openItem(i.id),
     }));
   }
-  Object.entries(PAGES).forEach(([k, [t, sub]]) => {
-    if (!f || fold(`${t} ${sub}`).includes(f)) out.push({ kind: "Tela", title: t, sub, run: () => showTab(k) });
-  });
-  if (f.length >= 2) {
+  if (parsed.type === "normal") {
+    Object.entries(PAGES).forEach(([k, [t, sub]]) => {
+      if (!f || fold(`${t} ${sub}`).includes(f)) out.push({ kind: "Tela", title: t, sub, run: () => showTab(k) });
+    });
+  }
+  if (parsed.type === "normal" && f.length >= 2) {
     out.push({ kind: "Planejar", title: `Planejar “${q}”`, sub: "O que falta para você conseguir",
                run: () => { showTab("planner"); $("#plan-q").value = q; runPlan(q); } });
     out.push({ kind: "Wiki", title: `Buscar “${q}” na wiki`, sub: "Quests, itens, monstros, locais",
@@ -389,18 +419,19 @@ function palRender(raw) {
   palDraw();
   clearTimeout(pal.timer);
   const seq = ++pal.seq;
-  if (f.length < 3) return;
-  pal.timer = setTimeout(async () => {
-    try {
-      const r = await api(`/api/wiki/search?q=${encodeURIComponent(q)}`);
-      if (seq !== pal.seq) return;
-      pal.items = [...pal.items, ...r.results.slice(0, 6).map((w) => ({
-        kind: "Wiki", title: w.title, sub: w.from ? `em ${w.from}` : KIND_LABEL[w.kind] || w.kind,
-        run: () => { showTab("wiki"); wiki.history = []; openWikiPage(w.slug, { quest: w.quest ?? null }); },
-      }))];
-      palDraw();
-    } catch { /* sem wiki: fica o que tem */ }
-  }, 250);
+  if (parsed.type === "normal" && f.length >= 3) {
+    pal.timer = setTimeout(async () => {
+      try {
+        const r = await api(`/api/wiki/search?q=${encodeURIComponent(q)}`);
+        if (seq !== pal.seq) return;
+        pal.items = [...pal.items, ...r.results.slice(0, 6).map((w) => ({
+          kind: "Wiki", title: w.title, sub: w.from ? `em ${w.from}` : KIND_LABEL[w.kind] || w.kind,
+          run: () => { showTab("wiki"); wiki.history = []; openWikiPage(w.slug, { quest: w.quest ?? null }); },
+        }))];
+        palDraw();
+      } catch { /* sem wiki: fica o que tem */ }
+    }, 250);
+  }
 }
 function palDraw() {
   $("#palette-list").innerHTML = pal.items.map((it, i) => `

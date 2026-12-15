@@ -767,3 +767,204 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)
 .dc-switch { display: flex; gap: 6px; margin-bottom: 10px; }
 .dc-switch .btn { opacity: .7; }
 .dc-switch .btn.on { opacity: 1; outline: 2px solid var(--gold); outline-offset: 1px; }
+
+/* ============================================================
+   Fase 1: Tooltips, Legenda, Onboarding, Busca aprimorada
+   ============================================================ */
+
+/* --- Tooltips --- */
+.tooltip-trigger { position: relative; cursor: help; }
+.tooltip-trigger::before,
+.tooltip-trigger::after {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s ease, transform .15s ease;
+  z-index: 100;
+}
+.tooltip-trigger::before {
+  content: attr(data-tooltip);
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  max-width: 320px;
+  padding: 8px 12px;
+  background: var(--card-2);
+  border: 1px solid var(--frame);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+  text-align: center;
+  white-space: normal;
+  box-shadow: var(--panel-shadow);
+}
+.tooltip-trigger::after {
+  content: "";
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  border: 6px solid transparent;
+  border-top-color: var(--frame);
+}
+.tooltip-trigger:hover::before,
+.tooltip-trigger:hover::after,
+.tooltip-trigger:focus::before,
+.tooltip-trigger:focus::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.tooltip-trigger:focus::before,
+.tooltip-trigger:focus::after {
+  opacity: 1;
+}
+.tooltip-trigger .tooltip-icon {
+  display: inline-flex;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--frame);
+  background: var(--bg-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* --- Legenda visual --- */
+.legend { display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 4px 0; }
+.legend-item { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); }
+.legend-swatch { width: 14px; height: 14px; border-radius: 4px; flex-shrink: 0; border: 1px solid var(--frame); }
+.legend-icon { display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
+
+/* --- Onboarding Wizard --- */
+.onboarding { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.75); }
+.onboarding[hidden] { display: none; }
+.onboarding-card { width: min(560px, 100%); background: var(--bg-2); border: 2px solid var(--frame); border-radius: 16px; box-shadow: var(--panel-shadow), 0 0 0 1px var(--frame-hi); overflow: hidden; animation: ob-in .25s ease-out; }
+@keyframes ob-in { from { transform: scale(.96) translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.onboarding-head { display: flex; align-items: center; gap: 14px; padding: 20px 24px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 28%, var(--card-2)), var(--card)); border-bottom: 1px solid var(--frame); }
+.onboarding-step-num { width: 36px; height: 36px; border-radius: 50%; background: var(--metal); border: 1px solid var(--frame-hi); display: grid; place-items: center; font-family: Cinzel, serif; font-weight: 800; color: var(--ornament); flex-shrink: 0; }
+.onboarding-title { font-family: Cinzel, serif; font-size: 20px; color: var(--heading); }
+.onboarding-body { padding: 24px; line-height: 1.6; color: var(--text); }
+.onboarding-body h3 { font-family: Cinzel, serif; color: var(--heading); margin: 0 0 10px; }
+.onboarding-body p { margin: 8px 0; }
+.onboarding-body ul { margin: 10px 0 10px 20px; }
+.onboarding-body li { margin: 6px 0; }
+.onboarding-body code { background: var(--card-2); padding: 1px 6px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 12px; color: var(--accent-2); }
+.onboarding-body b, .onboarding-body strong { color: var(--heading); }
+.onboarding-body i, .onboarding-body em { font-style: italic; color: var(--muted); }
+.onboarding-foot { display: flex; justify-content: space-between; gap: 12px; padding: 16px 24px; border-top: 1px solid var(--line); background: var(--card); }
+.onboarding-btn { min-width: 100px; }
+.onboarding-progress { display: flex; gap: 6px; margin-top: 16px; }
+.onboarding-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); border: 1px solid var(--frame); transition: all .2s; }
+.onboarding-dot.active { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 8px var(--glow); }
+.onboarding-dot.done { background: var(--green); border-color: var(--green); }
+
+/* --- Busca aprimorada (!comandos) --- */
+.palette-command { color: var(--accent-2) !important; }
+.palette-command .kind { color: var(--orange) !important; }
+.palette-command b { color: var(--accent-2); }
+.palette-command small { color: var(--muted); }
+
+/* --- Tema: suporte a system (auto) --- */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] { color-scheme: light; }
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] { color-scheme: dark; }
+}
+
+/* --- Botão de ajuda no cabeçalho de cards --- */
+.card-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card-header h3 { margin: 0; }
+.card-header .hint { margin: 0; }
+
+/* ============================================================
+   Fase 2: Modo "Objetivo Único"
+   ============================================================ */
+
+/* --- Goal HUD no topo --- */
+.hud-goal {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 18%, var(--card-2)), color-mix(in srgb, var(--accent) 6%, var(--card)));
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--frame));
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent-2) 20%, transparent),
+              0 2px 8px rgba(0,0,0,.3);
+  margin-right: 12px;
+  min-width: 280px;
+  max-width: 420px;
+}
+.hud-goal-info { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hud-goal-icon { font-size: 14px; }
+.hud-goal-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--heading); }
+.hud-goal-bar { flex: 1; height: 8px; background: var(--bg-2); border: 1px solid var(--frame); border-radius: 4px; overflow: hidden; position: relative; max-width: 180px; }
+.hud-goal-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 3px; transition: width .3s ease; }
+.hud-goal-pct { font-size: 11.5px; font-weight: 700; color: var(--accent-2); min-width: 38px; text-align: right; }
+.hud-goal-clear { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--frame); background: var(--bg-2); color: var(--muted); font-size: 12px; cursor: pointer; display: grid; place-items: center; flex-shrink: 0; }
+.hud-goal-clear:hover { border-color: var(--red); color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+
+/* --- Goal Tab --- */
+.goal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.goal-main { flex: 1; min-width: 0; }
+.goal-main h3 { font-family: Cinzel, serif; font-size: 22px; color: var(--heading); margin: 0 0 4px; }
+.goal-meta { font-size: 12.5px; color: var(--muted); }
+.goal-progress-wrap { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.goal-progress-bar { width: 100%; height: 10px; background: var(--bg-2); border: 1px solid var(--frame); border-radius: 5px; overflow: hidden; }
+.goal-progress-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 4px; transition: width .4s ease; }
+.goal-progress-text { font-size: 12.5px; color: var(--muted); text-align: right; }
+.goal-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+/* Materiais do objetivo */
+.goal-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 9px; background: var(--bg-2); border: 1px solid var(--line); min-width: 0; }
+.goal-row.done { opacity: .6; border-color: color-mix(in srgb, var(--green) 40%, var(--line)); }
+.goal-row.done .goal-row-bar span { background: var(--green); }
+.goal-row .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-row .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.goal-row-bar { width: 100px; height: 8px; background: var(--card-2); border: 1px solid var(--frame); border-radius: 4px; overflow: hidden; flex-shrink: 0; }
+.goal-row-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--orange), var(--accent-2)); border-radius: 3px; transition: width .3s ease; }
+.goal-row-qty { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--heading); min-width: 70px; text-align: right; }
+.goal-row-qty.done { color: var(--green); }
+.goal-row-source { font-size: 11px; color: var(--muted); text-align: right; min-width: 120px; }
+.goal-row-source a { color: var(--accent-2); text-decoration: none; }
+.goal-row-source a:hover { text-decoration: underline; }
+
+/* Ações rápidas */
+.goal-quick-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Stats do objetivo */
+#goal-stats .stat { text-align: center; }
+#goal-stats .stat b { display: block; font-size: 22px; color: var(--heading); font-family: Cinzel, serif; }
+#goal-stats .stat span { font-size: 11.5px; color: var(--muted); }
+
+/* Alertas do objetivo */
+#goal-alerts { margin-top: 12px; }
+
+/* Import section */
+#goal-import-section textarea { background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 10px; resize: vertical; }
+
+/* Empty state no goal */
+#goal-empty .empty { text-align: center; padding: 40px 20px; }
+#goal-empty .empty h2 { font-family: Cinzel, serif; color: var(--heading); margin-bottom: 8px; }
+#goal-empty .empty p { color: var(--muted); margin-bottom: 20px; }
+
+/* Responsivo */
+@media (max-width: 1100px) {
+  .hud-goal { min-width: 200px; max-width: 300px; margin-right: 8px; }
+  .hud-goal-name { max-width: 120px; }
+  .hud-goal-bar { max-width: 100px; }
+}
+@media (max-width: 860px) {
+  .hud-goal { display: none; } /* Esconde no mobile, usa a aba */
+}
+
+/* --- Modal genérico (objetivo, atalhos, atualização) --- */
+.modal-wrap { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.6); }
+.modal-box { width: min(560px, 100%); max-height: 85vh; overflow: auto; padding: 16px; }
+#overlay-toggle.on { outline: 2px solid var(--accent); outline-offset: 1px; }

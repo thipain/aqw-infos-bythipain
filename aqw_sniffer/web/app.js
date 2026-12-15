@@ -12,6 +12,8 @@ const state = {
   sort: { key: "topBoost", dir: -1 },
   filters: { q: "", section: "", type: "", boost: false, rare: false, ac: false, member: false },
   lastCounts: "",
+  goal: null,          // objetivo ativo {name, materials[], progress, etc.}
+  goalFilter: false,   // se true, filtra farm/planner pelo objetivo
 };
 
 async function api(path, opts) {
@@ -28,6 +30,7 @@ const PAGES = {
   reputation: ["Reputação", "Rank de cada facção e quanto falta"],
   history: ["Histórico", "O que mudou entre duas capturas"],
   farm: ["Farm ao vivo", "Kills, drops, gold e XP por hora enquanto você joga"],
+  goal: ["Objetivo Único", "Seu alvo principal: progresso, materiais e tempo estimado"],
   planner: ["Planejador de farm", "O que falta para você conseguir um item"],
   dailies: ["Dailies", "Checklist com o tempo até o reset do servidor"],
   gear: ["Equipamento", "Melhor combinação de bônus com o que você tem"],
@@ -60,11 +63,18 @@ $("#scrim").addEventListener("click", () => setSidebar(false));
 
 /* ---------------- tema ---------------- */
 const themeSel = $("#theme-select");
-themeSel.value = document.documentElement.dataset.theme || "dage";
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+const resolveTheme = (t) => (t === "system" ? (darkQuery.matches ? "dage" : "artix") : t || "dage");
+function applyTheme(t) {
+  themeSel.value = t;
+  document.documentElement.dataset.theme = resolveTheme(t);
+}
+applyTheme((() => { try { return localStorage.getItem("theme"); } catch { return null; } })() || "dage");
 themeSel.addEventListener("change", () => {
-  document.documentElement.dataset.theme = themeSel.value;
+  applyTheme(themeSel.value);
   try { localStorage.setItem("theme", themeSel.value); } catch { /* sem storage */ }
 });
+darkQuery.addEventListener("change", () => { if (themeSel.value === "system") applyTheme("system"); });
 
 /* ---------------- pedaços reutilizáveis ---------------- */
 const boostChips = (it) =>
@@ -490,6 +500,8 @@ async function openWikiPage(slug, { quest = null, frag = "", push = false } = {}
     if (wiki.current?.slug !== slug) return;
     wiki.current.title = p.title;
     renderWikiPage(p, quest, frag);
+    // Registra no histórico do servidor (Fase 5)
+    addWikiHistory(slug, p.title);
   } catch (e) {
     box.innerHTML = `${wikiBar(null)}<p class="wiki-error">${e.message === "404" ? "Essa página não existe na wiki." : `Não consegui abrir a página (${esc(e.message)}).`}</p>`;
     bindWikiBar();
@@ -750,7 +762,1359 @@ async function poll() {
   setTimeout(poll, 1500);
 }
 
+// ============================================================
+// Fase 1: Tooltips, Legenda, Onboarding, Busca aprimorada
+// ============================================================
+
+/* ---------------- Tooltips ---------------- */
+let tooltipsCache = null;
+
+async function loadTooltips() {
+  if (tooltipsCache) return tooltipsCache;
+  try {
+    const r = await api("/api/tooltips");
+    tooltipsCache = r;
+    applyTooltips();
+    return r;
+  } catch {
+    return {};
+  }
+}
+
+function applyTooltips() {
+  if (!tooltipsCache) return;
+  document.querySelectorAll("[data-tooltip-key]").forEach((el) => {
+    const key = el.dataset.tooltipKey;
+    const text = tooltipsCache[key];
+    if (text) {
+      el.dataset.tooltip = text;
+      el.classList.add("tooltip-trigger");
+      if (!el.querySelector(".tooltip-icon") && !["SELECT", "INPUT", "TEXTAREA"].includes(el.tagName)) {
+        const icon = document.createElement("span");
+        icon.className = "tooltip-icon";
+        icon.textContent = "?";
+        icon.setAttribute("aria-hidden", "true");
+        el.appendChild(icon);
+      }
+    }
+  });
+}
+
+/* ---------------- Legenda ---------------- */
+let legendCache = null;
+
+async function loadLegend() {
+  if (legendCache) return legendCache;
+  try {
+    const r = await api("/api/legend");
+    legendCache = r;
+    return r;
+  } catch {
+    return { items: [] };
+  }
+}
+
+function renderLegend(container) {
+  if (!legendCache) return "";
+  return legendCache.items.map((item) => `
+    <span class="legend-item" title="${esc(item.desc)}">
+      <span class="legend-swatch" style="background: ${item.color};"></span>
+      <span class="legend-icon">${esc(item.icon)}</span>
+      ${esc(item.label)}
+    </span>`).join("");
+}
+
+/* ---------------- Onboarding Wizard ---------------- */
+let onboardingCache = null;
+let onboardingStep = 0;
+let onboardingGoal = "";
+
+async function loadOnboarding() {
+  if (onboardingCache) return onboardingCache;
+  try {
+    const r = await api("/api/onboarding");
+    onboardingCache = r;
+    return r;
+  } catch {
+    return { steps: [] };
+  }
+}
+
+function showOnboarding() {
+  if (localStorage.getItem("onboardingDone") === "true") return;
+  const steps = onboardingCache?.steps || [];
+  if (!steps.length) return;
+  onboardingStep = 0;
+  renderOnboardingStep(steps[0]);
+  $("#onboarding").hidden = false;
+}
+
+let onboardingTimer = null;
+function renderOnboardingStep(step) {
+  clearInterval(onboardingTimer);
+  if (step.id === "capture") {
+    // Atualiza os botões quando o inventário chegar (o jogador está no jogo, não no app)
+    let last = JSON.stringify([state.status?.running, state.status?.counts?.inventory || 0]);
+    onboardingTimer = setInterval(async () => {
+      if ($("#onboarding").hidden) return clearInterval(onboardingTimer);
+      state.status = await api("/api/status").catch(() => state.status);
+      const now = JSON.stringify([state.status?.running, state.status?.counts?.inventory || 0]);
+      if (now !== last) { last = now; renderOnboardingStep(step); }
+    }, 2000);
+  }
+  const card = $("#onboarding-card");
+  const progress = step.id !== "welcome" && step.id !== "done"
+    ? `<div class="onboarding-progress">${onboardingCache.steps.map((s, i) => `<span class="onboarding-dot ${i < onboardingStep ? "done" : i === onboardingStep ? "active" : ""}"></span>`).join("")}</div>`
+    : "";
+
+  const actions = [];
+  if (step.id === "welcome") {
+    actions.push(`<button class="btn btn-accent onboarding-btn" data-ob-next>Começar configuração</button>`);
+    actions.push(`<button class="btn onboarding-btn" data-ob-skip-all>Pular e fazer depois</button>`);
+  } else if (step.id === "npcap") {
+    actions.push(`<button class="btn onboarding-btn" data-ob-skip>Pular esta etapa</button>`);
+    actions.push(`<button class="btn btn-accent onboarding-btn" data-ob-next>Continuar</button>`);
+  } else if (step.id === "aqw-open") {
+    actions.push(`<button class="btn onboarding-btn" data-ob-back>Voltar</button>`);
+    actions.push(`<button class="btn btn-accent onboarding-btn" data-ob-next>Continuar</button>`);
+  } else if (step.id === "capture") {
+    actions.push(`<button class="btn onboarding-btn" data-ob-back>Voltar</button>`);
+    actions.push(`<button class="btn btn-accent onboarding-btn" id="ob-start-capture" ${state.status?.running ? "hidden" : ""}>Iniciar captura</button>`);
+    actions.push(`<button class="btn btn-red onboarding-btn" id="ob-stop-capture" ${!state.status?.running ? "hidden" : ""}>Parar e salvar</button>`);
+    actions.push(`<button class="btn btn-accent onboarding-btn" data-ob-next ${!state.status?.counts?.inventory ? "disabled" : ""}>Próximo</button>`);
+    actions.push(`<button class="btn onboarding-btn" data-ob-skip-all>Pular captura (faço depois)</button>`);
+  } else if (step.id === "skua") {
+    actions.push(`<button class="btn onboarding-btn" data-ob-back>Voltar</button>`);
+    actions.push(`<button class="btn btn-accent onboarding-btn" data-ob-next>Continuar</button>`);
+    actions.push(`<button class="btn onboarding-btn" data-ob-skip-all>Pular (faço depois)</button>`);
+  } else if (step.id === "goal") {
+    actions.push(`<button class="btn onboarding-btn" data-ob-back>Voltar</button>`);
+    actions.push(`<button class="btn onboarding-btn" data-ob-skip>Pular objetivo (faço depois)</button>`);
+    actions.push(`<button class="btn btn-accent onboarding-btn" data-ob-goal>Salvar objetivo</button>`);
+  } else if (step.id === "done") {
+    actions.push(`<button class="btn btn-accent onboarding-btn" data-ob-finish>Entendi, vamos lá!</button>`);
+  }
+
+  card.innerHTML = `
+    <div class="onboarding-head">
+      <span class="onboarding-step-num">${onboardingStep + 1}</span>
+      <h2 class="onboarding-title">${esc(step.title)}</h2>
+    </div>
+    <div class="onboarding-body">
+      ${esc(step.text).replace(/&lt;(\/?)(b|i)&gt;/g, "<$1$2>").replace(/\n/g, "<br>")}
+      ${step.input === "goal" ? `
+        <div style="margin-top: 16px;">
+          <label class="field" style="width:100%">
+            <span>Objetivo</span>
+            <input type="text" id="ob-goal-input" placeholder="Ex.: Legion Revenant, Vampire Lord, Rank 10 Evil..." style="width:100%" value="${esc(onboardingGoal)}">
+          </label>
+        </div>` : ""}
+      ${progress}
+    </div>
+    <div class="onboarding-foot">
+      ${actions.join("")}
+    </div>`;
+
+  // Event listeners
+  card.querySelectorAll("[data-ob-next]").forEach((b) => b.addEventListener("click", nextStep));
+  card.querySelectorAll("[data-ob-back]").forEach((b) => b.addEventListener("click", prevStep));
+  card.querySelectorAll("[data-ob-skip]").forEach((b) => b.addEventListener("click", skipStep));
+  card.querySelectorAll("[data-ob-skip-all]").forEach((b) => b.addEventListener("click", skipAllOnboarding));
+  card.querySelectorAll("[data-ob-finish]").forEach((b) => b.addEventListener("click", finishOnboarding));
+  card.querySelectorAll("[data-ob-goal]").forEach((b) => b.addEventListener("click", saveGoal));
+  const startBtn = card.querySelector("#ob-start-capture");
+  if (startBtn) startBtn.addEventListener("click", startOnboardingCapture);
+  const stopBtn = card.querySelector("#ob-stop-capture");
+  if (stopBtn) stopBtn.addEventListener("click", stopOnboardingCapture);
+  const goalInput = card.querySelector("#ob-goal-input");
+  if (goalInput) goalInput.addEventListener("input", (e) => onboardingGoal = e.target.value);
+}
+
+function nextStep() {
+  const steps = onboardingCache?.steps || [];
+  if (onboardingStep < steps.length - 1) {
+    onboardingStep++;
+    renderOnboardingStep(steps[onboardingStep]);
+  }
+}
+
+function prevStep() {
+  if (onboardingStep > 0) {
+    onboardingStep--;
+    renderOnboardingStep(onboardingCache.steps[onboardingStep]);
+  }
+}
+
+function skipStep() {
+  nextStep();
+}
+
+function skipAllOnboarding() {
+  if (confirm("Pular toda a configuração inicial?\n\nVocê poderá fazer a captura e definir objetivos depois nas abas correspondentes.")) {
+    finishOnboarding();
+  }
+}
+
+async function startOnboardingCapture() {
+  try {
+    await api("/api/onboarding/start-capture", { method: "POST" });
+    state.status = await api("/api/status");
+    renderOnboardingStep(onboardingCache.steps[onboardingStep]);
+  } catch (e) {
+    alert("Falha ao iniciar captura: " + e.message);
+  }
+}
+
+async function stopOnboardingCapture() {
+  try {
+    await api("/api/onboarding/stop-capture", { method: "POST" });
+    state.status = await api("/api/status");
+    renderOnboardingStep(onboardingCache.steps[onboardingStep]);
+  } catch (e) {
+    alert("Falha ao parar captura: " + e.message);
+  }
+}
+
+function saveGoal() {
+  if (onboardingGoal.trim()) {
+    localStorage.setItem("onboardingGoal", onboardingGoal.trim());
+    // Aplica o objetivo no planejador
+    nextStep();
+  }
+}
+
+async function finishOnboarding() {
+  clearInterval(onboardingTimer);
+  localStorage.setItem("onboardingDone", "true");
+  $("#onboarding").hidden = true;
+  // Se tem objetivo salvo, cria no backend
+  const goal = localStorage.getItem("onboardingGoal");
+  localStorage.removeItem("onboardingGoal");
+  if (goal) {
+    try {
+      await createGoal({ name: goal, targetItem: goal, source: "onboarding" });
+      showTab("goal");
+    } catch (e) {
+      console.error("Erro ao criar objetivo do onboarding:", e);
+      // Fallback: abre planejador
+      setTimeout(() => {
+        showTab("planner");
+        $("#plan-q").value = goal;
+        $("#plan-form").dispatchEvent(new Event("submit"));
+      }, 300);
+    }
+  }
+}
+
+/* ---------------- Busca aprimorada (!comandos) ---------------- */
+let searchCommandsCache = null;
+
+async function loadSearchCommands() {
+  if (searchCommandsCache) return searchCommandsCache;
+  try {
+    const r = await api("/api/search-commands");
+    searchCommandsCache = r;
+    return r;
+  } catch {
+    return { commands: [] };
+  }
+}
+
+function parsePaletteQuery(q) {
+  q = q.trim();
+  if (!q) return { type: "normal", query: "" };
+  if (q.startsWith("!")) {
+    const parts = q.split(/\s+/, 2);
+    const cmd = parts[0].toLowerCase();
+    const rest = parts[1] || "";
+    return { type: "command", cmd, query: rest };
+  }
+  return { type: "normal", query: q };
+}
+
+function executePaletteCommand(cmd, query) {
+  if (!searchCommandsCache) return false;
+  const found = searchCommandsCache.commands.find((c) =>
+    c.trigger === cmd || c.aliases?.includes(cmd));
+  if (!found) return false;
+
+  if (found.action === "help") {
+    showCommandHelp();
+    return true;
+  }
+  if (!found.action.startsWith("tab:")) return false;
+
+  if (typeof closePalette === "function") closePalette();
+  const tab = found.action.slice(4);
+  showTab(tab);
+  if (found.needs_query && query) {
+    if (tab === "planner") { $("#plan-q").value = query; runPlan(query); }
+    else if (tab === "wiki") { $("#wiki-q").value = query; wikiSearch(query); }
+    else if (tab === "items") {
+      const f = $("#f-search");
+      f.value = query;
+      f.dispatchEvent(new Event("input"));
+    } else if (tab === "goal" && !state.goal) openGoalCreateModal(query);
+  }
+  return true;
+}
+
+function showCommandHelp() {
+  if (!searchCommandsCache) return;
+  const html = `
+    <div class="wiki-tip" style="max-height: 60vh; overflow: auto;">
+      <b>Comandos rápidos (digite ! na busca Ctrl+K)</b>
+      <table class="plan-list" style="margin-top: 12px; font-size: 13px;">
+        <thead><tr><th>Comando</th><th>Ação</th><th>Descrição</th></tr></thead>
+        <tbody>
+          ${searchCommandsCache.commands.map((c) => `
+            <tr>
+              <td><code>${esc(c.trigger)}</code>${c.aliases ? `<br><small>${c.aliases.map(esc).join(", ")}</small>` : ""}</td>
+              <td>${esc(c.label)}</td>
+              <td>${esc(c.desc)}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`;
+  $("#palette").hidden = false;
+  $("#palette-list").innerHTML = html;
+}
+
+/* ---------------- Inicialização Fase 1 ---------------- */
+async function initPhase1() {
+  // Carrega dados necessários
+  await Promise.all([
+    loadTooltips(),
+    loadLegend(),
+    loadOnboarding(),
+    loadSearchCommands(),
+  ]);
+
+  // Injeta tooltip keys nos elementos existentes
+  injectTooltipKeys();
+
+  // Verifica onboarding
+  if (localStorage.getItem("onboardingDone") !== "true") {
+    setTimeout(showOnboarding, 500);
+  }
+}
+
+/* Injeta data-tooltip-key nos elementos da UI */
+function injectTooltipKeys() {
+  // HUD
+  const hudMap = [
+    ["#hud-level", "hud-level"],
+    ["#hud-xp", "hud-xp"],
+    [".res.gold", "hud-gold"],
+    [".res.ac", "hud-ac"],
+    [".res.bag", "hud-bag"],
+    [".res.bank", "hud-bank"],
+    [".res.house", "hud-house"],
+  ];
+  hudMap.forEach(([sel, key]) => {
+    const el = document.querySelector(sel);
+    if (el) el.dataset.tooltipKey = key;
+  });
+
+  // Botões do HUD
+  const hudBtnMap = [
+    ["#quick-btn", "global-search"],
+    ["#capture-btn", "capture-start"],
+    ["#overlay-toggle", "overlay"],
+  ];
+  hudBtnMap.forEach(([sel, key]) => {
+    const el = document.querySelector(sel);
+    if (el) el.dataset.tooltipKey = key;
+  });
+
+  // Sidebar nav items
+  const navMap = {
+    "items": "nav-items",
+    "reputation": "nav-reputation",
+    "badges": "nav-badges",
+    "history": "nav-history",
+    "farm": "farm-elapsed",
+    "goal": "plan-target",
+    "planner": "plan-target",
+    "dailies": "daily-freq",
+    "gear": "gear-best",
+    "cleanup": "cleanup-group",
+    "seasonal": "seasonal-event",
+    "wiki": "wiki-search",
+    "capture": "capture-start",
+  };
+  Object.entries(navMap).forEach(([tab, key]) => {
+    const el = document.querySelector(`.nav-item[data-tab="${tab}"]`);
+    if (el) el.dataset.tooltipKey = key;
+  });
+
+  // Seletor de tema
+  const themeSel = document.querySelector("#theme-select");
+  if (themeSel) themeSel.dataset.tooltipKey = "theme-select";
+
+  // Cards: adiciona botão de ajuda no header
+  document.querySelectorAll(".card header, .card > header").forEach((header) => {
+    const h3 = header.querySelector("h3");
+    if (h3 && !header.querySelector(".card-help")) {
+      const helpBtn = document.createElement("button");
+      helpBtn.className = "card-help tooltip-trigger";
+      // Tenta inferir a key pelo título do card
+      const title = h3.textContent.toLowerCase();
+      let key = null;
+      if (title.includes("farm")) key = "farm-elapsed";
+      else if (title.includes("equip")) key = "gear-slot";
+      else if (title.includes("limpeza") || title.includes("descartar")) key = "cleanup-group";
+      else if (title.includes("sazonal") || title.includes("evento")) key = "seasonal-event";
+      else if (title.includes("conquista") || title.includes("badge")) key = "nav-badges";
+      else if (title.includes("reputa")) key = "farm-rep-name";
+      else if (title.includes("planejar") || title.includes("planner")) key = "plan-target";
+      else if (title.includes("daily")) key = "daily-name";
+      else if (title.includes("wiki")) key = "wiki-search";
+      else if (title.includes("captura")) key = "capture-start";
+      else if (title.includes("histórico") || title.includes("historia")) key = "nav-history";
+      if (!key) return; // sem dica que combine: não põe um "?" genérico
+      helpBtn.dataset.tooltipKey = key;
+      helpBtn.innerHTML = `<span class="tooltip-icon">?</span>`;
+      helpBtn.setAttribute("aria-label", "Ajuda sobre esta seção");
+      header.appendChild(helpBtn);
+    }
+  });
+}
+
+/* Mostra legenda em um container */
+function showLegendIn(container) {
+  if (!legendCache) return "";
+  container.innerHTML = `<div class="legend">${renderLegend(container)}</div>`;
+}
+
+/* ============================================================
+   Fase 2: Gerenciamento de Objetivo Único
+   ============================================================ */
+
+let goalPollTimer = null;
+
+/* Carrega objetivo do servidor */
+async function loadGoal() {
+  try {
+    const goal = await api("/api/goal");
+    state.goal = goal.active ? goal : null;
+    renderGoalHUD();
+    renderGoalTab();
+    applyGoalFilter();
+  } catch (e) {
+    state.goal = null;
+    renderGoalHUD();
+    renderGoalTab();
+  }
+}
+
+/* Renderiza HUD do objetivo no topo */
+function renderGoalHUD() {
+  const hud = $("#hud-goal");
+  const nameEl = $("#hud-goal-name");
+  const barEl = $("#hud-goal-bar");
+  const pctEl = $("#hud-goal-pct");
+
+  if (!state.goal) {
+    hud.hidden = true;
+    return;
+  }
+
+  const progress = calcGoalProgress(state.goal);
+  nameEl.textContent = state.goal.name;
+  barEl.querySelector("span").style.width = `${progress.pct}%`;
+  pctEl.textContent = `${progress.pct}%`;
+  hud.hidden = false;
+}
+
+/* Calcula progresso do objetivo */
+function calcGoalProgress(goal) {
+  const materials = goal.materials || [];
+  if (!materials.length) return { pct: 0, done: 0, total: 0 };
+
+  let totalNeed = 0, totalHave = 0;
+  materials.forEach((m) => {
+    const need = Number(m.need) || 1;
+    const have = Math.min(Number(m.have) || 0, need);
+    totalNeed += need;
+    totalHave += have;
+  });
+
+  const pct = totalNeed > 0 ? Math.round((totalHave / totalNeed) * 100) : 0;
+  const done = materials.filter((m) => (Number(m.have) || 0) >= (Number(m.need) || 1)).length;
+
+  return { pct, done, total: materials.length, totalNeed, totalHave };
+}
+
+/* Renderiza aba do objetivo */
+function renderGoalTab() {
+  const empty = $("#goal-empty");
+  const active = $("#goal-active");
+  const nameEl = $("#goal-name");
+  const metaEl = $("#goal-meta");
+  const barEl = $("#goal-progress-bar");
+  const textEl = $("#goal-progress-text");
+  const statsEl = $("#goal-stats");
+  const alertsEl = $("#goal-alerts");
+  const materialsEl = $("#goal-materials");
+
+  if (!state.goal) {
+    empty.hidden = false;
+    active.hidden = true;
+    return;
+  }
+
+  empty.hidden = true;
+  active.hidden = false;
+
+  const progress = calcGoalProgress(state.goal);
+  const sourceLabels = { manual: "Criado manualmente", wiki: "Importado da Wiki", aqwdb: "Importado do AQWDB", json: "Importado via JSON", onboarding: "Definido no onboarding" };
+
+  nameEl.textContent = state.goal.name;
+  metaEl.textContent = `Origem: ${sourceLabels[state.goal.source] || state.goal.source} · ${progress.done}/${progress.total} materiais completos`;
+
+  barEl.querySelector("span").style.width = `${progress.pct}%`;
+  textEl.textContent = `${progress.totalHave}/${progress.totalNeed} itens (${progress.pct}%)`;
+
+  // Stats rápidas
+  statsEl.innerHTML = `
+    <div class="stat"><b>${progress.pct}%</b><span>Concluído</span></div>
+    <div class="stat"><b>${progress.done}/${progress.total}</b><span>Materiais prontos</span></div>
+    <div class="stat"><b>${fmt(progress.totalHave)}/${fmt(progress.totalNeed)}</b><span>Itens totais</span></div>
+  `;
+
+  // Alertas
+  const alerts = [];
+  if (progress.pct === 100) {
+    alerts.push({ type: "success", text: "🎉 Objetivo completo! Todos os materiais foram reunidos." });
+  } else {
+    const nearlyDone = state.goal.materials.filter((m) => {
+      const have = Number(m.have) || 0;
+      const need = Number(m.need) || 1;
+      return have > 0 && have < need && (have / need) >= 0.8;
+    });
+    if (nearlyDone.length) {
+      alerts.push({ type: "info", text: `⚡ ${nearlyDone.length} material(is) quase lá (80%+): ${nearlyDone.map(m => m.name).join(", ")}` });
+    }
+    const notStarted = state.goal.materials.filter((m) => (Number(m.have) || 0) === 0);
+    if (notStarted.length === state.goal.materials.length && state.goal.materials.length > 0) {
+      alerts.push({ type: "warn", text: "📋 Nenhum material coletado ainda. Abra o Farm ao vivo para começar!" });
+    }
+  }
+  if (alerts.length) {
+    alertsEl.hidden = false;
+    alertsEl.innerHTML = alerts.map((a) => `<div class="${a.type === "success" ? "up" : a.type === "warn" ? "down" : ""}">${esc(a.text)}</div>`).join("");
+  } else {
+    alertsEl.hidden = true;
+  }
+
+  // Materiais
+  materialsEl.innerHTML = (state.goal.materials || []).map((m, i) => {
+    const need = Number(m.need) || 1;
+    const have = Math.min(Number(m.have) || 0, need);
+    const pct = need > 0 ? Math.round((have / need) * 100) : 0;
+    const done = have >= need;
+    const source = m.source || "—";
+    const location = m.location || "";
+    return `
+      <div class="goal-row ${done ? "done" : ""}" data-mi="${i}">
+        <div>
+          <div class="name">${esc(m.name)}</div>
+          <div class="sub">${esc(location)} · ${esc(source)}</div>
+        </div>
+        <div class="goal-row-bar"><span style="width:${pct}%"></span></div>
+        <div class="goal-row-qty ${done ? "done" : ""}">${fmt(have)}/${fmt(need)}</div>
+        <div class="goal-row-source">${done ? "✓ Pronto" : `<a href="#" data-mi="${i}" class="goal-find-source">Onde conseguir</a>`}</div>
+      </div>`;
+  }).join("") || `<div class="none">Nenhum material definido. Edite o objetivo ou use o Planejador.</div>`;
+
+  // Event listeners nos links "Onde conseguir"
+  materialsEl.querySelectorAll(".goal-find-source").forEach((a) => {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      const idx = Number(a.dataset.mi);
+      const mat = state.goal.materials[idx];
+      if (mat) {
+        showTab("wiki");
+        $("#wiki-q").value = mat.name;
+        wikiSearch(mat.name, true, true);
+      }
+    });
+  });
+}
+
+/* Aplica filtro de objetivo no Farm e Planner */
+function applyGoalFilter() {
+  const active = state.goalFilter && state.goal;
+  // Atualiza UI do farm/planner se estiverem visíveis
+  if (active) {
+    // Marca itens do objetivo no farm/planner
+    document.body.classList.add("goal-filter-active");
+  } else {
+    document.body.classList.remove("goal-filter-active");
+  }
+}
+
+/* Cria novo objetivo */
+async function createGoal(data) {
+  try {
+    const goal = await api("/api/goal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    state.goal = goal;
+    renderGoalHUD();
+    renderGoalTab();
+    applyGoalFilter();
+    showTab("goal");
+    return goal;
+  } catch (e) {
+    alert("Erro ao criar objetivo: " + e.message);
+  }
+}
+
+/* Atualiza objetivo */
+async function updateGoal(data) {
+  if (!state.goal) return;
+  try {
+    const goal = await api("/api/goal", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    state.goal = goal;
+    renderGoalHUD();
+    renderGoalTab();
+    applyGoalFilter();
+    return goal;
+  } catch (e) {
+    alert("Erro ao atualizar objetivo: " + e.message);
+  }
+}
+
+/* Remove objetivo */
+async function clearGoal() {
+  try {
+    await api("/api/goal", { method: "DELETE" });
+    state.goal = null;
+    renderGoalHUD();
+    renderGoalTab();
+    applyGoalFilter();
+  } catch (e) {
+    alert("Erro ao remover objetivo: " + e.message);
+  }
+}
+
+/* Importa wishlist JSON */
+async function importWishlist(jsonData) {
+  try {
+    const goal = await api("/api/goal/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ json: jsonData }),
+    });
+    state.goal = goal;
+    renderGoalHUD();
+    renderGoalTab();
+    applyGoalFilter();
+    showTab("goal");
+    return goal;
+  } catch (e) {
+    alert("Erro ao importar: " + e.message);
+  }
+}
+
+/* "Nome | quantidade" por linha -> materiais */
+function parseMaterials(text) {
+  return (text || "").split("\n").map((line) => {
+    const parts = line.split("|").map((s) => s.trim());
+    return { name: parts[0], need: parseInt(parts[1], 10) || 1, source: "manual" };
+  }).filter((m) => m.name);
+}
+
+/* Lista de wishlist (JSON) -> materiais */
+function wishlistMaterials(json) {
+  const items = Array.isArray(json) ? json : (json?.items || json?.goals || []);
+  return items.map((it) => (typeof it === "string" ? { name: it } : { name: it?.name || it?.item, need: it?.need || it?.qty }))
+    .filter((m) => m.name).map((m) => ({ name: String(m.name).trim(), need: parseInt(m.need, 10) || 1, source: "wishlist" }));
+}
+
+/* Abre modal de criar objetivo */
+function openGoalCreateModal(prefill = "") {
+  if (typeof prefill !== "string") prefill = "";
+  const html = `
+    <div class="wiki-tip" style="max-height: 70vh; overflow: auto;">
+      <b>Criar novo objetivo</b>
+      <form id="goal-create-form" style="margin-top: 16px; display: grid; gap: 12px;">
+        <label class="field" style="width:100%">
+          <span>Nome do objetivo</span>
+          <input type="text" name="name" value="${esc(prefill)}" placeholder="Ex.: Legion Revenant, Vampire Lord, Rank 10 Evil" required style="width:100%">
+        </label>
+        <label class="field" style="width:100%">
+          <span>Item alvo (opcional)</span>
+          <input type="text" name="targetItem" placeholder="Nome exato do item na wiki" style="width:100%">
+        </label>
+        <label class="field" style="width:100%">
+          <span>Materiais (um por linha: nome | quantidade)</span>
+          <textarea name="materials" rows="6" placeholder="Gold Voucher | 28
+Void Crystal | 50
+Diamond of Nulgath | 1" style="width:100%;font-family:monospace;font-size:12px"></textarea>
+        </label>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" class="btn" data-close-modal>Cancelar</button>
+          <button type="submit" class="btn btn-accent">Criar objetivo</button>
+        </div>
+      </form>
+    </div>`;
+  openModal(html);
+
+  $("#goal-create-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const name = fd.get("name").trim();
+    const targetItem = fd.get("targetItem").trim();
+    const materialsText = fd.get("materials").trim();
+    const materials = parseMaterials(materialsText);
+
+    closeModal();
+    createGoal({ name, targetItem, materials, source: "manual" });
+  });
+}
+
+/* Abre modal de importar JSON */
+function openGoalImportModal() {
+  const html = `
+    <div class="wiki-tip" style="max-height: 70vh; overflow: auto;">
+      <b>Importar wishlist (JSON)</b>
+      <p class="muted small">Formatos aceitos:</p>
+      <ul class="muted small" style="margin: 8px 0 12px 20px;">
+        <li><code>{"items": ["Item A", "Item B"]}</code></li>
+        <li><code>{"items": [{"name": "Item A", "need": 10}, {"name": "Item B"}]}</code></li>
+        <li><code>["Item A", "Item B"]</code> (array simples)</li>
+      </ul>
+      <textarea id="goal-import-json-modal" placeholder='Cole o JSON aqui...' rows="8" style="width:100%;font-family:monospace;font-size:12px"></textarea>
+      <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn" data-close-modal>Cancelar</button>
+        <button type="button" class="btn btn-accent" id="goal-import-apply-modal">Importar</button>
+      </div>
+    </div>`;
+  openModal(html);
+
+  $("#goal-import-apply-modal").addEventListener("click", () => {
+    const text = $("#goal-import-json-modal").value.trim();
+    if (!text) return alert("Cole o JSON primeiro");
+    try {
+      const json = JSON.parse(text);
+      closeModal();
+      importWishlist(json);
+    } catch (e) {
+      alert("JSON inválido: " + e.message);
+    }
+  });
+}
+
+/* Abre modal de editar objetivo */
+function openGoalEditModal() {
+  if (!state.goal) return;
+  const goal = state.goal;
+  const materialsText = (goal.materials || []).map((m) => `${m.name} | ${m.need}`).join("\n");
+
+  const html = `
+    <div class="wiki-tip" style="max-height: 70vh; overflow: auto;">
+      <b>Editar objetivo: ${esc(goal.name)}</b>
+      <form id="goal-edit-form" style="margin-top: 16px; display: grid; gap: 12px;">
+        <label class="field" style="width:100%">
+          <span>Nome do objetivo</span>
+          <input type="text" name="name" value="${esc(goal.name)}" required style="width:100%">
+        </label>
+        <label class="field" style="width:100%">
+          <span>Item alvo</span>
+          <input type="text" name="targetItem" value="${esc(goal.targetItem || "")}" style="width:100%">
+        </label>
+        <label class="field" style="width:100%">
+          <span>Materiais (um por linha: nome | quantidade)</span>
+          <textarea name="materials" rows="6" style="width:100%;font-family:monospace;font-size:12px">${esc(materialsText)}</textarea>
+        </label>
+        <label class="toggle" style="margin-top:4px">
+          <input type="checkbox" name="pinned" ${goal.pinned ? "checked" : ""}> Fixado no HUD
+        </label>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" class="btn" data-close-modal>Cancelar</button>
+          <button type="submit" class="btn btn-accent">Salvar</button>
+        </div>
+      </form>
+    </div>`;
+  openModal(html);
+
+  $("#goal-edit-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const name = fd.get("name").trim();
+    const targetItem = fd.get("targetItem").trim();
+    const materialsText = fd.get("materials").trim();
+    const pinned = fd.get("pinned") === "on";
+    const old = new Map((goal.materials || []).map((m) => [m.name.toLowerCase(), m]));
+    const materials = parseMaterials(materialsText).map((m) => ({ ...old.get(m.name.toLowerCase()), ...m,
+      source: old.get(m.name.toLowerCase())?.source || m.source }));
+
+    closeModal();
+    updateGoal({ name, targetItem, materials, pinned });
+  });
+}
+
+/* Modal genérico: um por vez, Esc ou clique fora fecha */
+let closeModal = () => {};
+function openModal(html) {
+  closeModal();
+  const wrap = document.createElement("div");
+  wrap.className = "modal-wrap";
+  wrap.innerHTML = `<div class="palette-box modal-box" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(wrap);
+  const onKey = (e) => { if (e.key === "Escape") closeModal(); };
+  closeModal = () => {
+    wrap.remove();
+    document.removeEventListener("keydown", onKey);
+    closeModal = () => {};
+  };
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) closeModal(); });
+  wrap.querySelectorAll("[data-close-modal]").forEach((b) => b.addEventListener("click", () => closeModal()));
+  document.addEventListener("keydown", onKey);
+  setTimeout(() => wrap.querySelector("input, textarea")?.focus(), 0);
+  return wrap;
+}
+
+/* Inicialização da aba Goal */
+tabHooks.goal = () => renderGoalTab();
+
+/* Inicialização dos botões do goal (depois do DOM pronto) */
+function initGoalButtons() {
+  // Botões do estado vazio
+  $("#goal-create-btn")?.addEventListener("click", openGoalCreateModal);
+  $("#goal-import-btn")?.addEventListener("click", openGoalImportModal);
+
+  // Botões do objetivo ativo
+  $("#goal-edit-btn")?.addEventListener("click", openGoalEditModal);
+  $("#goal-clear-btn")?.addEventListener("click", () => { if (confirm("Remover objetivo ativo?")) clearGoal(); });
+  $("#goal-export")?.addEventListener("click", () => {
+    if (!state.goal) return;
+    const json = JSON.stringify({ items: state.goal.materials.map(m => ({ name: m.name, need: m.need })) }, null, 2);
+    navigator.clipboard.writeText(json).then(() => alert("JSON copiado para a área de transferência!"),
+      () => alert("Não consegui copiar. JSON:\n\n" + json));
+  });
+  $("#hud-goal-clear")?.addEventListener("click", () => { if (confirm("Remover objetivo ativo?")) clearGoal(); });
+
+  // Import section inline
+  // Ir para Farm/Planejador/Limpeza: os botões usam data-goto
+  $("#goal-import-more")?.addEventListener("click", () => {
+    $("#goal-import-section").hidden = false;
+    $("#goal-import-json").focus();
+  });
+  $("#goal-import-apply")?.addEventListener("click", async () => {
+    const text = $("#goal-import-json").value.trim();
+    if (!text) return alert("Cole o JSON primeiro");
+    let extra;
+    try { extra = wishlistMaterials(JSON.parse(text)); } catch (e) { return alert("JSON inválido: " + e.message); }
+    if (!extra.length) return alert("Nenhum item encontrado no JSON");
+    const merged = new Map((state.goal?.materials || []).map((m) => [m.name.toLowerCase(), { ...m }]));
+    extra.forEach((m) => {
+      const cur = merged.get(m.name.toLowerCase());
+      if (cur) cur.need = Math.max(Number(cur.need) || 1, m.need);
+      else merged.set(m.name.toLowerCase(), m);
+    });
+    if (await updateGoal({ materials: [...merged.values()] })) {
+      $("#goal-import-json").value = "";
+      $("#goal-import-section").hidden = true;
+    }
+  });
+  $("#goal-import-cancel")?.addEventListener("click", () => { $("#goal-import-json").value = ""; $("#goal-import-section").hidden = true; });
+}
+
+/* Inicialização Fase 2 */
+async function initPhase2() {
+  await loadGoal();
+  initGoalButtons();
+
+  // Poll do objetivo a cada 5s (para pegar mudanças de outros clientes)
+  goalPollTimer = setInterval(() => { if (!document.hidden) loadGoal(); }, 15000);
+}
+
+/* ============================================================
+   Fase 3: Overlay In-Game
+   ============================================================ */
+
+let overlayPollTimer = null;
+
+/* Carrega config do overlay */
+async function loadOverlayConfig() {
+  try {
+    const cfg = await api("/api/overlay/config");
+    applyOverlayConfig(cfg);
+    return cfg;
+  } catch (e) {
+    console.warn("Overlay config failed:", e);
+    return null;
+  }
+}
+
+function applyOverlayConfig(cfg) {
+  if (!cfg) return;
+  const els = {
+    enabled: $("#ov-enabled"),
+    showFarm: $("#ov-show-farm"),
+    showGoal: $("#ov-show-goal"),
+    showProgress: $("#ov-show-progress"),
+    showQuests: $("#ov-show-quests"),
+    opacity: $("#ov-opacity"),
+    width: $("#ov-width"),
+    clickthrough: $("#ov-clickthrough"),
+  };
+  if (els.enabled) els.enabled.checked = !!cfg.enabled;
+  $("#overlay-toggle")?.classList.toggle("on", !!cfg.enabled);
+  if (els.showFarm) els.showFarm.checked = cfg.show_farm !== false;
+  if (els.showGoal) els.showGoal.checked = cfg.show_goal !== false;
+  if (els.showProgress) els.showProgress.checked = cfg.show_progress !== false;
+  if (els.showQuests) els.showQuests.checked = cfg.show_quests !== false;
+  if (els.opacity) els.opacity.value = cfg.opacity ?? 0.9;
+  if (els.width) els.width.value = cfg.width ?? 320;
+  if (els.clickthrough) els.clickthrough.checked = cfg.click_through !== false;
+}
+
+/* Salva config do overlay */
+async function saveOverlayConfig(partial) {
+  try {
+    await api("/api/overlay/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(partial),
+    });
+  } catch (e) {
+    console.warn("Save overlay config failed:", e);
+  }
+}
+
+/* Liga/desliga o overlay. O app desktop olha a config a cada 2s e mostra/esconde a janela. */
+async function setOverlay(enabled) {
+  const box = $("#ov-enabled");
+  if (box) box.checked = enabled;
+  $("#overlay-toggle")?.classList.toggle("on", enabled);
+  await saveOverlayConfig({ enabled });
+}
+const toggleOverlay = () => setOverlay(!$("#ov-enabled")?.checked);
+
+/* Testa overlay (abre por 5s) */
+async function testOverlay() {
+  await setOverlay(true);
+  setTimeout(() => setOverlay(false), 5000);
+}
+
+/* Inicializa controles do overlay */
+function initOverlayControls() {
+  const els = {
+    enabled: $("#ov-enabled"),
+    showFarm: $("#ov-show-farm"),
+    showGoal: $("#ov-show-goal"),
+    showProgress: $("#ov-show-progress"),
+    showQuests: $("#ov-show-quests"),
+    opacity: $("#ov-opacity"),
+    width: $("#ov-width"),
+    clickthrough: $("#ov-clickthrough"),
+    test: $("#ov-test"),
+  };
+
+  if (!els.enabled) return; // não estamos na aba captura
+
+  // Checkboxes
+  ["enabled", "showFarm", "showGoal", "showProgress", "showQuests", "clickthrough"].forEach(key => {
+    const el = els[key];
+    if (el) el.addEventListener("change", async () => {
+      const map = {
+        enabled: "enabled",
+        showFarm: "show_farm",
+        showGoal: "show_goal",
+        showProgress: "show_progress",
+        showQuests: "show_quests",
+        clickthrough: "click_through",
+      };
+      if (key === "enabled") {
+        setOverlay(el.checked);
+      } else {
+        await saveOverlayConfig({ [map[key]]: el.checked });
+      }
+    });
+  });
+
+  // Ranges
+  ["opacity", "width"].forEach(key => {
+    const el = els[key];
+    if (el) {
+      let debounce = null;
+      el.addEventListener("input", () => {
+        clearTimeout(debounce);
+        debounce = setTimeout(async () => {
+          const map = { opacity: "opacity", width: "width" };
+          await saveOverlayConfig({ [map[key]]: key === "opacity" ? parseFloat(el.value) : parseInt(el.value) });
+        }, 300);
+      });
+    }
+  });
+
+  // Test button
+  if (els.test) els.test.addEventListener("click", testOverlay);
+  $("#overlay-toggle")?.addEventListener("click", toggleOverlay);
+
+  // Atalho Alt+O
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      toggleOverlay();
+    }
+  });
+}
+
+/* Inicialização Fase 3 */
+async function initPhase3() {
+  await loadOverlayConfig();
+  initOverlayControls();
+}
+
+/* ============================================================
+   Fase 4: Alertas + Resumo Diário
+   Fase 5: Qualidade de Vida
+   ============================================================ */
+
+/* --- Resumo Diário --- */
+let dailySummaryPollTimer = null;
+
+async function loadDailySummary() {
+  try {
+    const data = await api("/api/daily-summary");
+    renderDailySummary(data.today);
+    return data;
+  } catch (e) {
+    console.warn("Daily summary failed:", e);
+    return null;
+  }
+}
+
+function renderDailySummary(today) {
+  const container = $("#daily-summary-container");
+  if (!container) return;
+  
+  if (!today || !today.sessions?.length) {
+    container.innerHTML = `<div class="none">Nenhuma sessão de farm hoje ainda.</div>`;
+    return;
+  }
+
+  const totalTime = today.sessions.reduce((a, s) => a + (s.elapsed || 0), 0);
+  const avgGoldHr = today.sessions.length ? Math.round(today.sessions.reduce((a, s) => a + (s.goldPerHour || 0), 0) / today.sessions.length) : 0;
+  const avgExpHr = today.sessions.length ? Math.round(today.sessions.reduce((a, s) => a + (s.expPerHour || 0), 0) / today.sessions.length) : 0;
+  const drops = today.total_drops ?? today.sessions.reduce((a, s) => a + (Number(s.drops) || 0), 0);
+
+  container.innerHTML = `
+    <div class="stats" style="margin-bottom:12px">
+      <div class="stat"><b>${today.sessions.length}</b><span>Sessões</span></div>
+      <div class="stat"><b>${Math.round(totalTime/60)} min</b><span>Tempo total</span></div>
+      <div class="stat"><b>${fmt(today.total_kills)}</b><span>Kills</span></div>
+      <div class="stat"><b>${fmt(today.total_gold)}</b><span>Gold (${fmt(avgGoldHr)}/hr médio)</span></div>
+      <div class="stat"><b>${fmt(today.total_exp)}</b><span>XP (${fmt(avgExpHr)}/hr médio)</span></div>
+      <div class="stat"><b>${fmt(today.total_cp)}</b><span>CP</span></div>
+      <div class="stat"><b>${fmt(today.total_rep)}</b><span>Rep</span></div>
+      <div class="stat"><b>${today.quests_done}</b><span>Quests</span></div>
+      <div class="stat"><b>${fmt(drops)}</b><span>Drops</span></div>
+    </div>
+    ${today.goal_progress?.length ? `
+      <div class="goal-mini" style="margin-bottom:12px">
+        <div class="goal-mini-name">${esc(today.goal_progress[0].name)}</div>
+        <div class="goal-mini-bar"><span style="width:${today.goal_progress[0].pct}%"></span></div>
+        <div class="goal-mini-pct">${today.goal_progress[0].pct}% (${today.goal_progress[0].done}/${today.goal_progress[0].total} mats)</div>
+      </div>` : ""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-sm" id="ds-report">Ver relatório completo</button>
+      <button class="btn btn-sm" id="ds-export">Exportar histórico (CSV)</button>
+    </div>
+  `;
+
+  $("#ds-report")?.addEventListener("click", async () => {
+    try {
+      const r = await api("/api/daily-summary/report");
+      openModal(`<div class="wiki-tip"><pre style="white-space:pre-wrap;margin:0">${esc(r.report)}</pre>
+        <div style="margin-top:12px;text-align:right"><button class="btn" data-close-modal>Fechar</button></div></div>`);
+    } catch (e) { alert("Falha: " + e.message); }
+  });
+  $("#ds-export")?.addEventListener("click", () => {
+    window.open("/api/export/farm-csv", "_blank");
+  });
+}
+
+/* --- Export CSV --- */
+function initExportButtons() {
+  // Botões de export nas abas relevantes
+  const goalExport = $("#goal-export-csv");
+  if (goalExport) goalExport.addEventListener("click", () => window.open("/api/export/goal-csv", "_blank"));
+}
+
+/* --- Cleanup Simulator --- */
+async function runCleanupSimulation(scope = "discard") {
+  const btn = $("#cleanup-simulate-btn");
+  const out = $("#cleanup-sim-result");
+  if (!btn || !out) return;
+  
+  btn.disabled = true;
+  btn.textContent = "Simulando...";
+  out.innerHTML = "";
+  
+  try {
+    const path = state.source || "";
+    let result;
+    for (;;) {
+      result = await api("/api/cleanup/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: path || null, scope }),
+      });
+      if (!result.running) break;
+      btn.textContent = result.total ? `Conferindo na wiki... ${result.n}/${result.total}` : "Conferindo na wiki...";
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    renderCleanupSimulation(result);
+  } catch (e) {
+    out.innerHTML = `<div class="warning">Erro: ${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Simular limpeza";
+  }
+}
+
+function renderCleanupSimulation(result) {
+  const out = $("#cleanup-sim-result");
+  if (!out) return;
+  
+  const g = result.groups;
+  out.innerHTML = `
+    <div class="stats" style="margin-bottom:12px">
+      <div class="stat"><b>${result.total_items}</b><span>Itens analisados</span></div>
+      <div class="stat up"><b>${g["Pode descartar"]}</b><span>Podem descartar</span></div>
+      <div class="stat"><b>${g["Pensar duas vezes"]}</b><span>Pensar 2x</span></div>
+      <div class="stat"><b>${g["Só volta no evento"]}</b><span>Sazonal</span></div>
+      <div class="stat down"><b>${g["Não descarte (Rare)"]}</b><span>Rare</span></div>
+      <div class="stat"><b>${g["Conferir antes"]}</b><span>Conferir</span></div>
+    </div>
+    <div class="dc-bank" style="margin-bottom:12px">
+      <b>Espaço liberado: ${result.simulated_freed_slots} espaço(s)</b> (de ${result.total_slots_analyzed} itens conferidos${result.slots?.max ? ` · ocupados agora ${result.slots.used}/${result.slots.max}` : ""})
+    </div>
+    <details open>
+      <summary><b>Itens que podem ser descartados (${result.details.can_discard.length})</b></summary>
+      <div class="list">${result.details.can_discard.map(r => `<div class="row"><div class="name">${esc(r.name)}</div><div class="right">x${fmt(r.qty)}</div></div>`).join("") || "<div class='none'>Nenhum</div>"}</div>
+    </details>
+    <details>
+      <summary><b>Pensar duas vezes (${result.details.think_twice.length})</b></summary>
+      <div class="list">${result.details.think_twice.map(r => `<div class="row"><div class="name">${esc(r.name)}</div><div class="sub muted">${esc(r.reason)}</div></div>`).join("") || "<div class='none'>Nenhum</div>"}</div>
+    </details>
+  `;
+}
+
+function initCleanupSimulator() {
+  const btn = $("#cleanup-simulate-btn");
+  const scopeSel = $("#cleanup-sim-scope");
+  if (btn) btn.addEventListener("click", () => runCleanupSimulation(scopeSel?.value || "discard"));
+}
+
+/* --- Seasonal Calendar --- */
+async function loadSeasonalCalendar() {
+  const container = $("#seasonal-calendar");
+  if (!container) return;
+  
+  container.innerHTML = `<div class="wiki-loading">Carregando calendário...</div>`;
+  
+  try {
+    const data = await api("/api/seasonal/calendar");
+    if (!data.loaded) {
+      container.innerHTML = `<div class="none">${data.running ? "Lendo os eventos na wiki..." : "Carregue a lista de eventos acima para ver o calendário."}</div>`;
+      if (data.running && $("#tab-seasonal")?.classList.contains("active")) setTimeout(loadSeasonalCalendar, 3000);
+      return;
+    }
+    renderSeasonalCalendar(data.calendar);
+  } catch (e) {
+    container.innerHTML = `<div class="warning">Erro: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderSeasonalCalendar(calendar) {
+  const container = $("#seasonal-calendar");
+  if (!container) return;
+  
+  container.innerHTML = calendar.map(m => `
+    <article class="card" style="margin-bottom:12px">
+      <header style="display:flex;justify-content:space-between;align-items:center">
+        <h3>${esc(m.label)}${m.is_current ? ' <span class="tag" style="background:var(--accent);color:var(--accent-ink);font-size:10px">Atual</span>' : ''}</h3>
+        <span class="muted small">${m.events.length} evento(s)</span>
+      </header>
+      <div class="list">
+        ${m.events.length ? m.events.map(ev => `
+          <div class="row">
+            <div class="name">${esc(ev.name)}</div>
+            <div class="right">
+              <span class="tag ${ev.confidence === 'high' ? 'green' : 'orange'}">${ev.confidence === 'high' ? 'Provável' : 'Possível'}</span>
+              ${ev.date ? `<small class="muted">${esc(ev.date)}</small>` : ''}
+            </div>
+          </div>`).join("") : `<div class="none">Nenhum evento previsto para este mês</div>`}
+      </div>
+    </article>
+  `).join("");
+}
+
+/* --- Wiki History --- */
+async function loadWikiHistory() {
+  const container = $("#wiki-history");
+  if (!container) return;
+  
+  try {
+    const data = await api("/api/wiki/history");
+    renderWikiHistory(data.history);
+  } catch (e) {
+    container.innerHTML = `<div class="warning">Erro: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderWikiHistory(history) {
+  const container = $("#wiki-history");
+  if (!container) return;
+  
+  if (!history.length) {
+    container.innerHTML = `<div class="none">Nenhuma página visitada ainda.</div>`;
+    return;
+  }
+  
+  container.innerHTML = history.slice(0, 50).map(h => `
+    <button class="wres" data-slug="${esc(h.slug)}">
+      <span class="kind">Histórico</span>
+      <b>${esc(h.title)}</b>
+      <small>${new Date(h.time).toLocaleString('pt-BR')}</small>
+    </button>
+  `).join("");
+  
+  container.querySelectorAll(".wres").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showTab("wiki");
+      openWikiPage(btn.dataset.slug);
+    });
+  });
+}
+
+function addWikiHistory(slug, title) {
+  fetch("/api/wiki/history", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slug, title }),
+  }).catch(() => {});
+}
+
+/* --- Shortcuts Help (F1) --- */
+function showShortcutsHelp() {
+  const html = `
+    <div class="wiki-tip" style="max-height:70vh;overflow:auto">
+      <b>Atalhos de Teclado</b>
+      <table class="plan-list" style="margin-top:12px;font-size:13px">
+        <thead><tr><th>Tecla(s)</th><th>Ação</th></tr></thead>
+        <tbody>
+          ${SHORTCUTS_DATA.map(s => `<tr><td><kbd>${esc(s.keys)}</kbd></td><td>${esc(s.action)}</td></tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+  openModal(html);
+}
+
+let SHORTCUTS_DATA = [];
+
+async function loadShortcuts() {
+  try {
+    const data = await api("/api/shortcuts");
+    SHORTCUTS_DATA = data.shortcuts;
+  } catch (e) {
+    console.warn("Shortcuts failed:", e);
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "F1") {
+    e.preventDefault();
+    showShortcutsHelp();
+  }
+});
+
+/* --- Auto-update Check --- */
+async function checkForUpdates() {
+  try {
+    const data = await api("/api/update/check");
+    if (data.has_update) {
+      const html = `
+        <div class="wiki-tip" style="max-height:70vh;overflow:auto">
+          <b>🎉 Atualização disponível!</b>
+          <p>Versão atual: <b>${esc(data.current)}</b> → Nova: <b>${esc(data.latest)}</b></p>
+          <p class="muted small">${esc(data.notes)}</p>
+          <div style="margin-top:12px;display:flex;gap:8px">
+            <button class="btn btn-accent" id="update-open">Ver no GitHub</button>
+            <button class="btn" data-close-modal>Depois</button>
+          </div>
+        </div>
+      `;
+      const box = openModal(html);
+      box.querySelector("#update-open")?.addEventListener("click", () => {
+        if (/^https:\/\/github\.com\//.test(data.url || "")) window.open(data.url, "_blank");
+      });
+    }
+    return data;
+  } catch (e) {
+    console.warn("Update check failed:", e);
+    return null;
+  }
+}
+
+/* Inicialização Fase 4+5 */
+async function initPhase45() {
+  await loadDailySummary();
+  // Poll resumo diário a cada 30s
+  dailySummaryPollTimer = setInterval(loadDailySummary, 30000);
+  
+  initExportButtons();
+  initCleanupSimulator();
+  
+  // Carrega sazonais original (features.js) + calendário novo
+  tabHooks.seasonal = async () => {
+    // Chama o renderSeasonal original do features.js
+    if (typeof renderSeasonal === "function") {
+      await renderSeasonal();
+    }
+    // Também carrega o calendário de 12 meses (Phase 5)
+    await loadSeasonalCalendar();
+  };
+  
+  // Carrega histórico wiki se aba aberta
+  tabHooks.wiki = async () => {
+    await loadWikiHistory();
+    // Hook original da wiki
+    setTimeout(() => $("#wiki-q").focus(), 0);
+    renderWikiIndex(await api("/api/wiki/index").catch(() => null));
+  };
+  
+  await loadShortcuts();
+  
+  // Verifica atualização na inicialização (uma vez por sessão)
+  if (!sessionStorage.getItem("updateChecked")) {
+    sessionStorage.setItem("updateChecked", "true");
+    setTimeout(checkForUpdates, 5000);
+  }
+}
+
+/* Inicialização principal (substitui a original) */
 (async function init() {
+  await initPhase1(); // Fase 1 primeiro
+  await initPhase2(); // Fase 2
+  await initPhase3(); // Fase 3
+  await initPhase45(); // Fases 4+5
+
   state.status = await api("/api/status").catch(() => null);
   renderCapture();
   await loadCaptureList();

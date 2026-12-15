@@ -29,10 +29,24 @@
     </div>
   </div>
   <div class="hud-res" id="hud-res"></div>
+  <!-- Goal HUD (compacto, aparece quando há objetivo ativo) -->
+  <div class="hud-goal" id="hud-goal" hidden>
+    <div class="hud-goal-info">
+      <span class="hud-goal-icon" aria-hidden="true">🎯</span>
+      <span class="hud-goal-name" id="hud-goal-name"></span>
+    </div>
+    <div class="hud-goal-bar" id="hud-goal-bar" title="Progresso do objetivo"><span></span></div>
+    <span class="hud-goal-pct" id="hud-goal-pct"></span>
+    <button class="hud-goal-clear" id="hud-goal-clear" title="Limpar objetivo" aria-label="Limpar objetivo">✕</button>
+  </div>
   <div class="hud-actions">
     <button class="quick-btn" id="quick-btn" title="Busca rápida (Ctrl+K)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <span>Buscar item, quest, tela...</span><kbd>Ctrl K</kbd>
+    </button>
+    <button id="overlay-toggle" class="btn" title="Overlay In-Game (Alt+O)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      <span class="btn-text">Overlay</span>
     </button>
     <button id="capture-btn" class="btn btn-accent">Iniciar captura</button>
   </div>
@@ -66,6 +80,10 @@
       <button class="nav-item" data-tab="farm">
         <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
         <span>Farm ao vivo</span><span id="farm-dot" class="dot"></span>
+      </button>
+      <button class="nav-item" data-tab="goal">
+        <svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2Zm0 18c-4.4 0-8-3.6-8-8s3.6-8 8-8 8 3.6 8 8-3.6 8-8 8Z"/><path d="M10 8h4v8h-4Zm0-6h4v4h-4Z"/></svg>
+        <span>Objetivo</span>
       </button>
       <button class="nav-item" data-tab="planner">
         <svg viewBox="0 0 24 24"><path d="M9 4H5v4h4V4ZM19 16h-4v4h4v-4ZM9 16H5v4h4v-4Z"/><path d="M7 8v8M9 6h6a2 2 0 0 1 2 2v8"/></svg>
@@ -106,6 +124,7 @@
       <label class="field">
         <span>Tema</span>
         <select id="theme-select" aria-label="Tema">
+          <option value="system">Sistema (automático)</option>
           <option value="dage">Dage of Evil — Legion</option>
           <option value="nulgath">Nulgath — Archfiend</option>
           <option value="drakath">Drakath — Chaos</option>
@@ -286,6 +305,81 @@
             <div id="farm-maps"></div>
           </article>
         </div>
+
+        <!-- Resumo Diário (Fase 4) -->
+        <article class="card wide" style="margin-top:16px">
+          <header><h3>Resumo do Dia</h3><span class="hint">Totais das sessões de farm de hoje (guardadas ao parar a captura ou em Nova sessão)</span></header>
+          <div id="daily-summary-container"></div>
+        </article>
+      </section>
+
+      <!-- OBJETIVO ÚNICO -->
+      <section id="tab-goal" class="panel">
+        <div class="card" id="goal-empty" hidden>
+          <div class="empty">
+            <h2>Nenhum objetivo ativo</h2>
+            <p>Defina um item, classe ou arma que você quer farmar. O app vai filtrar tudo e mostrar só o que importa.</p>
+            <div style="margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap;">
+              <button class="btn btn-accent" id="goal-create-btn">Criar objetivo</button>
+              <button class="btn" id="goal-import-btn">Importar wishlist (JSON)</button>
+            </div>
+          </div>
+        </div>
+        <div id="goal-active" hidden>
+          <!-- Cabeçalho do objetivo -->
+          <article class="card goal-header">
+            <div class="goal-main">
+              <h3 id="goal-name"></h3>
+              <p class="muted" id="goal-meta"></p>
+              <div class="goal-progress-wrap">
+                <div class="goal-progress-bar" id="goal-progress-bar"><span></span></div>
+                <div class="goal-progress-text" id="goal-progress-text"></div>
+              </div>
+            </div>
+            <div class="goal-actions">
+              <button class="btn btn-sm" id="goal-edit-btn" title="Editar objetivo">✎</button>
+              <button class="btn btn-sm btn-red" id="goal-clear-btn" title="Limpar objetivo">✕</button>
+            </div>
+          </article>
+
+          <!-- Estatísticas rápidas -->
+          <div class="stats" id="goal-stats"></div>
+
+          <!-- Alertas do objetivo -->
+          <div id="goal-alerts" class="warning" hidden></div>
+
+          <!-- Materiais -->
+          <article class="card wide">
+            <header>
+              <h3>Materiais necessários</h3>
+              <span class="hint">A quantidade vem do que você tem (inventário + banco + casa) na captura ao vivo ou na última salva</span>
+            </header>
+            <div id="goal-materials" class="list"></div>
+          </article>
+
+          <!-- Ações rápidas -->
+          <article class="card">
+            <header><h3>Ações rápidas</h3></header>
+            <div class="goal-quick-actions">
+              <button class="btn" id="goal-go-farm" data-goto="farm">Ir para Farm ao vivo</button>
+              <button class="btn" id="goal-go-planner" data-goto="planner">Ver no Planejador completo</button>
+              <button class="btn" id="goal-go-cleanup" data-goto="cleanup">Ver Limpeza (itens protegidos)</button>
+              <button class="btn" id="goal-import-more" type="button">Importar mais itens</button>
+              <button class="btn" id="goal-export" type="button">Copiar JSON</button>
+              <button class="btn" id="goal-export-csv" type="button">Exportar CSV</button>
+            </div>
+          </article>
+
+          <!-- Importar wishlist -->
+          <article class="card" id="goal-import-section" hidden>
+            <header><h3>Importar mais itens</h3></header>
+            <textarea id="goal-import-json" placeholder='Cole JSON aqui: {"items": ["Item A", {"name": "Item B", "need": 50}]}' rows="4" style="width:100%;font-family:monospace;font-size:12px;"></textarea>
+            <div style="margin-top:8px;display:flex;gap:8px;">
+              <button class="btn btn-accent" id="goal-import-apply">Adicionar ao objetivo</button>
+              <button class="btn" id="goal-import-cancel">Cancelar</button>
+            </div>
+          </article>
+        </div>
       </section>
 
       <!-- PLANEJADOR -->
@@ -350,6 +444,23 @@
             <span class="hint">Cada item é conferido na página dele na AQW Wiki (etiquetas Rare, Seasonal, Pseudo-Rare, AC, Legend e cada lugar onde ele cai ou é vendido). Classes e itens equipados ficam de fora.</span></header>
           <div id="dc-out"></div>
         </article>
+        
+        <!-- Simulador de Limpeza (Fase 5) -->
+        <article class="card wide" style="margin-top:16px">
+          <header><h3>Simulador de Limpeza</h3><span class="hint">Veja quanto espaço seria liberado ANTES de descartar</span></header>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+            <label class="field"><span>Escopo</span>
+              <select id="cleanup-sim-scope">
+                <option value="discard">Inventário (para descartar)</option>
+                <option value="all">Conta toda (inventário + banco + casa)</option>
+                <option value="bank">Só banco</option>
+              </select>
+            </label>
+            <button class="btn btn-accent" id="cleanup-simulate-btn">Simular limpeza</button>
+          </div>
+          <div id="cleanup-sim-result"></div>
+        </article>
+        
         <div class="grid">
           <article class="card">
             <header><h3>Duplicados</h3><span class="hint">Mesmo item em mais de um lugar</span></header>
@@ -374,6 +485,12 @@
             <div id="ev-rares" class="list"></div>
           </article>
         </div>
+
+        <!-- Calendário Sazonal (Fase 5) -->
+        <article class="card wide" style="margin-top:16px">
+          <header><h3>Calendário de Eventos (12 meses)</h3><span class="hint">Previsão baseada no histórico da wiki (meses típicos de cada evento)</span></header>
+          <div id="seasonal-calendar"></div>
+        </article>
       </section>
 
       <!-- WIKI -->
@@ -402,6 +519,12 @@
             </div>
           </article>
         </div>
+
+        <!-- Histórico da Wiki (Fase 5) -->
+        <article class="card wide" style="margin-top:16px">
+          <header><h3>Histórico de Navegação</h3><span class="hint">Páginas visitadas recentemente</span></header>
+          <div id="wiki-history" class="list"></div>
+        </article>
       </section>
 
       <!-- CAPTURA -->
@@ -417,6 +540,38 @@
             <ul class="log" id="log"></ul>
           </article>
         </div>
+
+        <!-- Overlay In-Game -->
+        <article class="card" id="overlay-settings" style="margin-top: 16px;">
+          <header><h3>Overlay In-Game (HUD sobre o jogo)</h3><span class="hint">Janela sem borda, sempre por cima do jogo. Só no app desktop (AQW Infos.exe / AQW Infos - janela.bat)</span></header>
+          <div class="grid" style="margin-top: 12px;">
+            <article class="card">
+              <header><h4>Controle</h4></header>
+              <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+                <label class="toggle"><input type="checkbox" id="ov-enabled"> Ativar overlay</label>
+                <button class="btn btn-sm" id="ov-test" style="margin-left:auto">Testar agora</button>
+              </div>
+              <p class="muted small" style="margin-top:8px">Atalho: <kbd>Alt</kbd>+<kbd>O</kbd> no app principal para abrir/fechar.</p>
+            </article>
+            <article class="card">
+              <header><h4>O que mostrar</h4></header>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px">
+                <label class="toggle"><input type="checkbox" id="ov-show-farm" checked> Farm stats (gold/hr, XP/hr...)</label>
+                <label class="toggle"><input type="checkbox" id="ov-show-goal" checked> Objetivo ativo</label>
+                <label class="toggle"><input type="checkbox" id="ov-show-progress" checked> Próximo rank da classe</label>
+                <label class="toggle"><input type="checkbox" id="ov-show-quests" checked> Quests ativas (top 5)</label>
+              </div>
+            </article>
+            <article class="card">
+              <header><h4>Aparência</h4></header>
+              <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px">
+                <label class="field" style="flex:1;min-width:140px"><span>Opacidade</span><input type="range" id="ov-opacity" min="0.3" max="1" step="0.05" value="0.9"></label>
+                <label class="field" style="flex:1;min-width:140px"><span>Largura</span><input type="range" id="ov-width" min="260" max="420" step="10" value="320"></label>
+              </div>
+              <label class="toggle" style="margin-top:8px"><input type="checkbox" id="ov-clickthrough" checked> Cliques passam para o jogo (segure Alt para clicar/arrastar o overlay)</label>
+            </article>
+          </div>
+        </article>
       </section>
     </main>
   </div>
@@ -432,10 +587,15 @@
 
 <div id="palette" class="palette" hidden>
   <div class="palette-box" role="dialog" aria-label="Busca rápida">
-    <input id="palette-q" type="search" placeholder="Item seu, tela, quest da wiki ou item para planejar..." autocomplete="off">
+    <input id="palette-q" type="search" placeholder="Item seu, tela, quest da wiki ou item para planejar... (! para comandos)" autocomplete="off">
     <ul id="palette-list" class="palette-list"></ul>
-    <p class="palette-foot muted">↑ ↓ para escolher · Enter abre · Esc fecha</p>
+    <p class="palette-foot muted">↑ ↓ para escolher · Enter abre · Esc fecha · ! para comandos</p>
   </div>
+</div>
+
+<!-- Onboarding Wizard -->
+<div id="onboarding" class="onboarding" hidden>
+  <div class="onboarding-card" id="onboarding-card" role="dialog" aria-modal="true" aria-label="Assistente de primeira execução"></div>
 </div>
 
 <script src="/static/app.js"></script>

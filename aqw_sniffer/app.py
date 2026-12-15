@@ -8,14 +8,16 @@ from __future__ import annotations
 
 import argparse
 import base64
+import csv
 import ctypes
+import io
 import json
 import re
 import threading
 import time
 import webbrowser
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -32,8 +34,184 @@ from .planner import Planner, norm_name
 from .translate import Translator
 from .wiki import WikiClient, bundled_packs
 
+# Helper para formatação de números (Python equivalent of JS fmt)
+def fmt(n: int | float) -> str:
+    try:
+        return f"{int(n):,}".replace(",", ".")
+    except Exception:
+        return str(n)
+
+# ============================================================
+# Fase 1: Dicionário de tooltips, onboarding, legendas, busca !
+# ============================================================
+
+TOOLTIPS = {
+    # HUD
+    "hud-level": "Nível atual do personagem. Vem do pacote initUserData no login.",
+    "hud-xp": "Experiência atual / XP para o próximo nível. Atualiza ao matar monstros.",
+    "hud-gold": "Gold total do personagem (no inventário).",
+    "hud-ac": "AdventureCoins da conta.",
+    "hud-bag": "Espaços usados / total no inventário.",
+    "hud-bank": "Espaços usados / total no banco.",
+    "hud-house": "Espaços usados / total na casa.",
+
+    # Farm ao vivo
+    "farm-kills": "Monstros mortos nesta sessão de farm.",
+    "farm-goldhr": "Gold ganho por hora (média da sessão atual).",
+    "farm-exphr": "Experiência ganha por hora.",
+    "farm-cphr": "Class Points ganhos por hora.",
+    "farm-rephr": "Reputação ganha por hora (soma de todas as facções).",
+    "farm-dropshr": "Drops únicos observados por hora.",
+    "farm-qph": "Quests concluídas por hora.",
+    "farm-elapsed": "Tempo decorrido desde o início da sessão (ou último 'Nova sessão').",
+    "farm-current-class": "Classe equipada no momento.",
+    "farm-class-rank": "Rank atual da classe equipada (1 a 10).",
+    "farm-class-cp": "Class Points acumulados na classe atual.",
+    "farm-next-rank": "Class Points que faltam para o próximo rank da classe.",
+    "farm-next-eta": "Tempo estimado para o próximo rank, no ritmo atual.",
+    "farm-rep-name": "Nome da facção.",
+    "farm-rep-rank": "Rank atual da facção.",
+    "farm-rep-rep": "Pontos de reputação atuais / necessários para o próximo rank.",
+    "farm-rep-next": "Reputação que falta para o próximo rank.",
+    "farm-rep-eta": "Tempo estimado para o próximo rank da facção.",
+    "farm-gear-key": "Tipo de bônus (gold, exp, cp, rep, dmgall).",
+    "farm-gear-current": "Soma dos bônus que você tem equipado AGORA.",
+    "farm-gear-best": "Melhor soma possível com o que você tem no inventário/banco.",
+    "farm-gear-swaps": "Itens que dariam mais bônus se equipados no lugar do atual.",
+    "farm-quest-name": "Nome da quest aceita.",
+    "farm-quest-progress": "Quantidade atual / necessária para completar.",
+    "farm-quest-rate": "Quantos itens da quest você ganha por hora (observado).",
+    "farm-quest-eta": "Tempo estimado para completar a quest no ritmo atual.",
+    "farm-item-name": "Nome do item que dropou.",
+    "farm-item-qty": "Quantidade que você tem agora (inventário + banco).",
+    "farm-item-rate": "Drops por hora observados nesta sessão.",
+    "farm-item-chance": "Chance observada: ~1 drop a cada N kills.",
+    "farm-item-cap": "Aviso: item no limite de quantidade (stack cap).",
+    "farm-done-name": "Quest concluída nesta sessão.",
+    "farm-done-time": "Hora em que a quest foi entregue.",
+    "farm-map-name": "Nome do mapa onde você farmou.",
+    "farm-map-time": "Tempo total farmado neste mapa (todas as sessões).",
+    "farm-map-kills": "Kills totais neste mapa.",
+    "farm-map-goldhr": "Gold/hora médio neste mapa.",
+    "farm-map-exphr": "XP/hora médio neste mapa.",
+    "farm-map-cphr": "CP/hora médio neste mapa.",
+    "farm-map-rephr": "Rep/hora médio neste mapa.",
+
+    # Planejador
+    "plan-target": "Item alvo que você quer conseguir.",
+    "plan-tree": "Árvore completa: merges, quests, materiais e onde cada um vem.",
+    "plan-gather": "Soma total de cada material (ex.: 7 merges × 4 Gold Voucher = 28).",
+    "plan-order": "Ordem das quests; marque as que já fez para ajustar o plano.",
+    "plan-have": "Itens que você já tem (inventário + banco + casa).",
+    "plan-bank": "Itens que estão no banco (quests só contam inventário).",
+    "plan-missing": "Itens que faltam, com onde dropar/comprar.",
+    "plan-level": "Level necessário para a quest/merge.",
+    "plan-rep": "Rank de reputação necessário.",
+
+    # Dailies
+    "daily-name": "Nome da daily/weekly/monthly.",
+    "daily-freq": "Frequência: diária (reset meia-noite NY), semanal (dia escolhido), mensal.",
+    "daily-done": "Marcada como feita hoje/semana/mês.",
+    "daily-board": "Busca as quests da Daily Quest Board na wiki.",
+
+    # Equipamento
+    "gear-slot": "Espaço do equipamento (Weapon, Armor, Cape, Helm, Pet, etc.).",
+    "gear-best": "Melhor item que você tem para este bônus neste espaço.",
+    "gear-current": "Bônus do item que está equipado agora.",
+    "gear-swap": "Trocar para este item daria mais bônus.",
+
+    # Limpeza
+    "cleanup-group": "Grupo de decisão: Pode descartar / Só volta no evento / Pensar duas vezes / Conferir antes / Não descarte.",
+    "cleanup-rare": "Rare = nunca descartar (marcado na wiki).",
+    "cleanup-seasonal": "Seasonal = só volta no evento correspondente.",
+    "cleanup-pseudo": "Pseudo-Rare = volta, mas pode demorar ou ter requisitos.",
+    "cleanup-ac": "Item de AC = custa dinheiro real.",
+    "cleanup-member": "Só para membros ativos.",
+    "cleanup-source": "Onde o item vem (drop, shop, merge, quest reward).",
+    "cleanup-plan": "Itens dos seus planos ativos (Planejador) são protegidos.",
+
+    # Sazonais
+    "seasonal-event": "Evento do mês (ex.: Frostval, Mogloween, Birthday).",
+    "seasonal-last": "Último mês em que o evento esteve ativo (padrão histórico).",
+    "seasonal-return": "Próximo mês provável de retorno.",
+    "seasonal-rares": "Seus itens Rare/Sazonal ligados a este evento.",
+
+    # Wiki
+    "wiki-search": "Busca por nome exato ou parcial (quest, item, monstro, NPC, local).",
+    "wiki-page": "Conteúdo da página da wiki (requisitos, drops, recompensas, localização).",
+    "wiki-translate": "Traduz o texto selecionado para português.",
+
+    # Captura
+    "capture-start": "Inicia a escuta passiva do tráfego de rede (precisa Npcap).",
+    "capture-stop": "Para a captura e salva o JSON em capturas/<personagem>/.",
+    "capture-live": "Dados ao vivo da captura em andamento.",
+    "capture-debug": "Log de mensagens do servidor (sem senha/token) para depuração.",
+    "capture-skua": "Script do Skua para exportar o banco (HTTPS api/char/bank).",
+
+    # Geral
+    "global-search": "Busca rápida: seus itens, telas, planejar item, buscar na wiki. Atalhos: !farm, !plan, !clean, !daily, !wiki.",
+    "theme-select": "Tema visual: Dage (escuro vermelho), Nulgath (escuro verde), Drakath (escuro roxo), Artix (claro dourado).",
+    "overlay": "Overlay In-Game: janela pequena sempre por cima do jogo com farm, classe, quests e objetivo (Alt+O).",
+    "nav-items": "Tudo o que você tem: inventário, banco e casa, com filtros.",
+    "nav-reputation": "Rank de cada facção e quanto falta para o próximo.",
+    "nav-badges": "Conquistas (badges) que ainda faltam na sua conta.",
+    "nav-history": "O que mudou entre duas capturas (itens ganhos e perdidos).",
+    "onboarding": "Assistente de primeira execução: detecta AQW, orienta captura, roda script Skua, escolhe objetivo.",
+}
+
+# Legenda visual unificada (cores + ícones + significados)
+LEGEND_ITEMS = [
+    {"key": "gain", "label": "Ganho / Pronto", "color": "var(--green)", "icon": "✓", "desc": "Valor positivo, quest pronta, material completo"},
+    {"key": "partial", "label": "Parcial / Quase lá", "color": "var(--orange)", "icon": "◐", "desc": "Progresso entre 50-99%, material acima de 80% do necessário"},
+    {"key": "missing", "label": "Falta / Atenção", "color": "var(--red)", "icon": "✕", "desc": "Valor zero, quest não iniciada, material abaixo de 50%"},
+    {"key": "neutral", "label": "Neutro / Info", "color": "var(--blue)", "icon": "ℹ", "desc": "Dado informativo, sem julgamento de bom/ruim"},
+    {"key": "rare", "label": "Rare (não descarte)", "color": "var(--purple)", "icon": "★", "desc": "Item marcado como Rare na wiki — nunca vai para 'Pode descartar'"},
+    {"key": "seasonal", "label": "Sazonal (volta no evento)", "color": "var(--alt)", "icon": "♻", "desc": "Item Seasonal — só obtível durante o evento correspondente"},
+    {"key": "ac", "label": "Item de AC", "color": "var(--gold)", "icon": "$", "desc": "Custa AdventureCoins (dinheiro real)"},
+    {"key": "member", "label": "Só Member", "color": "var(--heading)", "icon": "◆", "desc": "Requer assinatura ativa"},
+    {"key": "plan", "label": "Protegido por plano", "color": "var(--accent)", "icon": "🔒", "desc": "Material do seu objetivo fixado ou Planejador — não entra em 'Pode descartar'"},
+]
+
+# Passos do onboarding (wizard primeira execução)
+ONBOARDING_STEPS = [
+    {"id": "welcome", "title": "Bem-vindo ao AQW Infos", "text": "Este assistente vai te guiar na configuração inicial. Leva menos de 2 minutos."},
+    {"id": "npcap", "title": "Npcap instalado?", "text": "O app precisa do Npcap (modo WinPcap API-compatible, SEM 'Restrict to Administrators').\n\nSe já instalou, clique em Continuar. Senão, abra npcap.com, instale e volte aqui.", "check": "npcap"},
+    {"id": "aqw-open", "title": "AQW aberto?", "text": "Abra o AQW (qualquer cliente: launcher oficial, Ruffle/Aquastar, Skua, Grimoire) e entre no personagem.\n\nO inventário é capturado no LOGIN. Se já estava logado, faça relog.", "check": "aqw"},
+    {"id": "capture", "title": "Iniciar captura", "text": "Vou iniciar a captura agora. Abra o Inventário, o Banco e a Casa no jogo.\n\nDepois clique em 'Próximo' para parar e salvar.", "action": "start_capture"},
+    {"id": "skua", "title": "Banco via Skua (opcional)", "text": "Desde o cliente 5.0 o banco vem por HTTPS e a escuta não lê.\n\nNo Skua: carregue e rode o script <b>AQWInfos_ExportarBanco.cs</b> (ele fica em Documentos\\AQW Infos). O app importa automaticamente.", "check": "skua"},
+    {"id": "goal", "title": "Escolha um objetivo (opcional)", "text": "Digite o nome de um item, classe ou arma que você quer farmar.\n\nExemplos: <i>Legion Revenant</i>, <i>Vampire Lord</i>, <i>Nulgath items</i>, <i>Rank 10 Evil</i>.\n\nIsso ativa o <b>Modo Objetivo Único</b>: o app filtra tudo e mostra só o que importa pra esse alvo.", "input": "goal"},
+    {"id": "done", "title": "Pronto!", "text": "Tudo configurado. O app vai:\n• Monitorar farm ao vivo (gold, XP, drops, quests)\n• Avisar quando quest ficar pronta / material no limite\n• Mostrar tempo estimado pro seu objetivo\n• Proteger itens do seu plano na Limpeza\n\nBoa farm!"},
+]
+
+# Comandos de busca rápida (!comando)
+SEARCH_COMMANDS = [
+    {"trigger": "!farm", "aliases": ["!f"], "label": "Farm ao vivo", "desc": "Abre a aba Farm com estatísticas da sessão atual", "action": "tab:farm"},
+    {"trigger": "!goal", "aliases": ["!g"], "label": "Objetivo Único", "desc": "Abre o Objetivo Único (ex.: !goal Legion Revenant)", "action": "tab:goal", "needs_query": True},
+    {"trigger": "!plan", "aliases": ["!p"], "label": "Planejar item", "desc": "Abre o Planejador com o termo (ex.: !plan Legion Revenant)", "action": "tab:planner", "needs_query": True},
+    {"trigger": "!clean", "aliases": ["!c"], "label": "Limpeza", "desc": "Abre a aba Limpeza (inventário + banco)", "action": "tab:cleanup"},
+    {"trigger": "!daily", "aliases": ["!d"], "label": "Dailies", "desc": "Abre a aba Dailies com checklist do dia", "action": "tab:dailies"},
+    {"trigger": "!wiki", "aliases": ["!w"], "label": "Buscar na Wiki", "desc": "Abre a Wiki e busca o termo (ex.: !wiki Legion Revenant)", "action": "tab:wiki", "needs_query": True},
+    {"trigger": "!gear", "aliases": ["!ge"], "label": "Equipamento", "desc": "Abre a aba Equipamento (melhores bônus)", "action": "tab:gear"},
+    {"trigger": "!season", "aliases": ["!s", "!saz"], "label": "Sazonais", "desc": "Abre a aba Sazonais (eventos do mês)", "action": "tab:seasonal"},
+    {"trigger": "!badges", "aliases": ["!b"], "label": "Conquistas", "desc": "Abre a aba Conquistas (badges que faltam)", "action": "tab:badges"},
+    {"trigger": "!history", "aliases": ["!h"], "label": "Histórico", "desc": "Abre a aba Histórico (diff entre capturas)", "action": "tab:history"},
+    {"trigger": "!capture", "aliases": ["!cap"], "label": "Captura", "desc": "Abre a aba Captura (iniciar/parar escuta)", "action": "tab:capture"},
+    {"trigger": "!rep", "aliases": ["!r"], "label": "Reputação", "desc": "Abre a aba Reputação (ranks das facções)", "action": "tab:reputation"},
+    {"trigger": "!items", "aliases": ["!i"], "label": "Meus itens", "desc": "Abre a aba Itens com filtro no termo (ex.: !items voucher)", "action": "tab:items", "needs_query": True},
+    {"trigger": "!help", "aliases": ["!?"], "label": "Ajuda / Atalhos", "desc": "Mostra esta lista de comandos", "action": "help"},
+]
+
 WEB_DIR = Path(__file__).parent / "web"
 HOST, PORT = "127.0.0.1", 8765
+
+APP_VERSION = "1.0.0"
+# Repositório "dono/nome" no GitHub para procurar atualização (vazio = não procura).
+UPDATE_REPO = "thipain/aqw-infos-bythipain"
+
+
+def _version_tuple(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4]) or (0,)
+
 
 
 def is_admin() -> bool:
@@ -111,6 +289,7 @@ class CaptureSession:
         self.out_dir = out_dir
         self.dailies = dailies or Dailies(out_dir / "dailies.json")
         self.history_file = out_dir / "farm_sessions.json"
+        self.on_farm_saved = None  # chamado com o resumo da sessão de farm guardada
         self._gear_cache: tuple[tuple, list[dict]] | None = None
         self.lock = threading.RLock()
         self.events: deque[dict] = deque(maxlen=200)
@@ -204,6 +383,11 @@ class CaptureSession:
             self.history_file.write_text(json.dumps(hist, ensure_ascii=False, indent=1), encoding="utf-8")
         except OSError:
             pass
+        if self.on_farm_saved:
+            try:
+                self.on_farm_saved(f)
+            except Exception:
+                pass
 
     def stop(self) -> str | None:
         with self.lock:
@@ -771,12 +955,610 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
         wiki.build_quest_index()
         return wiki.index_status()
 
+    # ============================================================
+    # Fase 1: onboarding, dicas, legenda, comandos !
+    # ============================================================
+
+    @app.get("/api/tooltips")
+    def get_tooltips():
+        """Dicionário completo de tooltips para a interface."""
+        return TOOLTIPS
+
+    @app.get("/api/legend")
+    def get_legend():
+        """Legenda visual unificada (cores, ícones, significados)."""
+        return {"items": LEGEND_ITEMS}
+
+    @app.get("/api/onboarding")
+    def get_onboarding():
+        """Passos do wizard de primeira execução."""
+        return {"steps": ONBOARDING_STEPS}
+
+    @app.get("/api/search-commands")
+    def get_search_commands():
+        """Comandos de busca rápida (!farm, !plan, !clean, etc.)."""
+        return {"commands": SEARCH_COMMANDS}
+
+    @app.post("/api/onboarding/start-capture")
+    def onboarding_start_capture():
+        """Inicia captura durante o onboarding."""
+        try:
+            session.start(debug=False)
+        except Exception as e:
+            raise HTTPException(500, f"Falha ao iniciar captura: {e}")
+        return session.status()
+
+    @app.post("/api/onboarding/stop-capture")
+    def onboarding_stop_capture():
+        """Para captura durante o onboarding e salva."""
+        saved = session.stop()
+        return {**session.status(), "saved": saved}
+
+    @app.get("/api/onboarding/check-aqw")
+    def onboarding_check_aqw():
+        """Verifica se AQW foi detectado na captura atual."""
+        status = session.status()
+        return {
+            "detected": len(status.get("clients", [])) > 0,
+            "clients": status.get("clients", []),
+            "character": status.get("character"),
+            "counts": status.get("counts", {}),
+        }
+
+    @app.get("/api/onboarding/check-skua")
+    def onboarding_check_skua():
+        """Verifica se houve importação de banco do Skua recentemente."""
+        status = session.status()
+        return {"imports": status.get("imports", 0), "exports_dir": status.get("exportsDir")}
+
+    # ============================================================
+    # Fase 2: Modo "Objetivo Único"
+    # ============================================================
+
+    def _read_json(file: Path, default):
+        try:
+            if file.exists():
+                return json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        return default
+
+    def _write_json(file: Path, data) -> None:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _int(v, default: int = 0) -> int:
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return default
+
+    class GoalManager:
+        """Objetivo único do jogador (persiste em goal.json)."""
+
+        def __init__(self, out_dir: Path) -> None:
+            self.file = out_dir / "goal.json"
+            data = _read_json(self.file, None)
+            self._cache: dict | None = data if isinstance(data, dict) else None
+
+        def get(self) -> dict | None:
+            return self._cache
+
+        def set(self, data: dict) -> dict:
+            data = {**data, "updatedAt": datetime.now().isoformat(timespec="seconds")}
+            self._cache = data
+            _write_json(self.file, data)
+            return data
+
+        def clear(self) -> None:
+            self._cache = None
+            try:
+                self.file.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    goal_manager = GoalManager(out_dir)
+    owned_cache: dict = {"key": None, "counts": {}}
+
+    def _owned_counts() -> dict[str, int]:
+        """Quantos de cada item você tem (inventário + banco + casa), pelo nome em minúsculas.
+        Usa a captura ao vivo; sem ela, a captura salva mais recente (com cache pela data do arquivo)."""
+        data = session.live_sections()
+        if data:
+            data = _fill_missing(data, None)
+        else:
+            files = sorted(out_dir.glob("*/captura_*.json"), key=lambda p: -p.stat().st_mtime)
+            if not files:
+                return {}
+            key = (str(files[0]), files[0].stat().st_mtime)
+            if owned_cache["key"] == key:
+                return owned_cache["counts"]
+            data = None
+            for f in files[:20]:  # a mais recente que tenha itens (captura vazia não conta)
+                try:
+                    d = json.loads(f.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if any(d.get("sections", {}).values()):
+                    data = _fill_missing(d, f)
+                    break
+            if data is None:
+                return {}
+            owned_cache["key"] = key
+            owned_cache["counts"] = counts = _count_owned(data)
+            return counts
+        return _count_owned(data)
+
+    def _count_owned(data: dict) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        secs = data.get("sections", {})
+        for sec in ("inventory", "bank", "house"):
+            for it in secs.get(sec, []):
+                if not owned(it, sec):
+                    continue
+                n = normalize(it, sec)
+                k = n["name"].strip().lower()
+                counts[k] = counts.get(k, 0) + max(n["qty"], 1)
+        return counts
+
+    def _clean_materials(materials) -> list[dict]:
+        out = []
+        for m in materials if isinstance(materials, list) else []:
+            if isinstance(m, str):
+                m = {"name": m}
+            if not isinstance(m, dict):
+                continue
+            name = str(m.get("name") or m.get("item") or "").strip()
+            if not name:
+                continue
+            out.append({"name": name, "need": max(1, _int(m.get("need") or m.get("qty"), 1)),
+                        "source": str(m.get("source") or "manual"), "location": str(m.get("location") or "")})
+        return out
+
+    def _goal_with_progress(goal: dict | None) -> dict:
+        """O objetivo com o 'have' de cada material lido do que você tem agora."""
+        if not goal:
+            return {"active": False}
+        try:
+            counts = _owned_counts()
+        except Exception:
+            counts = {}
+        mats = [{**m, "have": counts.get(str(m.get("name", "")).strip().lower(), 0)}
+                for m in goal.get("materials", [])]
+        return {**goal, "materials": mats, "active": True}
+
+    @app.get("/api/goal")
+    def get_goal():
+        """Objetivo atual, com o progresso calculado pelo inventário/banco/casa."""
+        return _goal_with_progress(goal_manager.get())
+
+    @app.post("/api/goal")
+    def create_goal(body: dict):
+        """Cria/substitui o objetivo. body: {name, query, targetItem, materials[], source}"""
+        name = str(body.get("name") or "").strip()
+        query = str(body.get("query") or "").strip()
+        target_item = str(body.get("targetItem") or "").strip()
+        if not name and not query and not target_item:
+            raise HTTPException(400, "Informe name, query ou targetItem")
+        goal_manager.set({
+            "name": name or target_item or query,
+            "query": query,
+            "targetItem": target_item,
+            "materials": _clean_materials(body.get("materials")),
+            "source": str(body.get("source") or "manual").strip(),
+            "createdAt": datetime.now().isoformat(timespec="seconds"),
+            "pinned": True,
+        })
+        return _goal_with_progress(goal_manager.get())
+
+    @app.put("/api/goal")
+    def update_goal(body: dict):
+        """Atualiza campos do objetivo (materiais, nome, etc.)."""
+        goal = goal_manager.get()
+        if not goal:
+            raise HTTPException(404, "Nenhum objetivo ativo")
+        goal = dict(goal)
+        for k in ("pinned", "name", "query", "targetItem"):
+            if k in body:
+                goal[k] = body[k]
+        if "materials" in body:
+            goal["materials"] = _clean_materials(body["materials"])
+        goal_manager.set(goal)
+        return _goal_with_progress(goal_manager.get())
+
+    @app.delete("/api/goal")
+    def delete_goal():
+        """Remove o objetivo ativo."""
+        goal_manager.clear()
+        return {"active": False}
+
+    @app.post("/api/goal/import")
+    def import_wishlist(body: dict):
+        """Importa wishlist em JSON: {items: [...]} ou uma lista simples."""
+        json_data = body.get("json")
+        if body.get("url") and not json_data:
+            raise HTTPException(400, "Importação por URL ainda não suportada. Cole o JSON.")
+        items = []
+        if isinstance(json_data, dict):
+            items = json_data.get("items") or json_data.get("goals") or []
+        elif isinstance(json_data, list):
+            items = json_data
+        materials = _clean_materials(items)
+        if not materials:
+            raise HTTPException(400, "Nenhum item encontrado no JSON")
+        for m in materials:
+            m["source"] = "wishlist"
+        main = materials[0]["name"]
+        goal_manager.set({
+            "name": main, "query": main, "targetItem": main, "materials": materials, "source": "json",
+            "createdAt": datetime.now().isoformat(timespec="seconds"), "pinned": True,
+        })
+        return _goal_with_progress(goal_manager.get())
+
+    # ============================================================
+    # Fase 3: Overlay In-Game (HUD sobre o jogo)
+    # ============================================================
+
+    class OverlayConfig:
+        """Configuração do overlay persistida em overlay.json."""
+        DEFAULTS = {
+            "enabled": False, "x": 50, "y": 50, "width": 320, "opacity": 0.9,
+            "show_farm": True, "show_goal": True, "show_progress": True, "show_quests": True,
+            "click_through": True,  # o clique passa para o jogo, a menos que segure Alt
+        }
+
+        def __init__(self, out_dir: Path) -> None:
+            self.file = out_dir / "overlay.json"
+            data = _read_json(self.file, {})
+            self._cache = {**self.DEFAULTS, **(data if isinstance(data, dict) else {})}
+            self._lock = threading.Lock()
+
+        def get(self) -> dict:
+            return dict(self._cache)
+
+        def update(self, data: dict) -> dict:
+            with self._lock:
+                self._cache = {**self._cache, **{k: v for k, v in data.items() if k in self.DEFAULTS}}
+                _write_json(self.file, self._cache)
+                return dict(self._cache)
+
+    overlay_config = OverlayConfig(out_dir)
+
+    @app.get("/api/overlay/config")
+    def get_overlay_config():
+        return overlay_config.get()
+
+    @app.put("/api/overlay/config")
+    def update_overlay_config(body: dict):
+        return overlay_config.update(body)
+
+    @app.post("/api/overlay/toggle")
+    def toggle_overlay(body: dict):
+        enabled = bool(body.get("enabled", False))
+        overlay_config.update({"enabled": enabled})
+        return {"enabled": enabled}
+
+    @app.get("/api/overlay/data")
+    def get_overlay_data():
+        """Dados compactos para o overlay (polling leve)."""
+        farm = session.farm()
+        reps = farm.get("rep") or []
+        progress = dict(farm.get("progress") or {})
+        cls = progress.get("class")
+        if cls:  # % dentro do rank atual (CLASS_RANKS[r-1] = início do rank r)
+            r = cls["rank"]
+            start, end = CLASS_RANKS[r - 1], (CLASS_RANKS[r] if r < 10 else None)
+            pct = 100 if end is None else round((cls["cp"] - start) / max(1, end - start) * 100)
+            progress["class"] = {**cls, "pct": max(0, min(100, pct))}
+        return {
+            "farm": {
+                "active": farm.get("active", False),
+                "running": farm.get("running", False),
+                "elapsed": farm.get("elapsedSec", 0),
+                "kills": farm.get("kills", 0),
+                "goldPerHour": farm.get("goldPerHour", 0),
+                "expPerHour": farm.get("expPerHour", 0),
+                "cpPerHour": farm.get("cpPerHour", 0),
+                "repPerHour": round(sum(r.get("perHour") or 0 for r in reps)),
+                "currentClass": farm.get("currentClass"),
+                "quests": [{"name": q["name"], "ready": q["ready"],
+                            "have": sum(min(r["have"], r["need"]) for r in q.get("reqs", [])),
+                            "need": sum(r["need"] for r in q.get("reqs", []))}
+                           for q in (farm.get("quests") or [])][:5],
+            },
+            "goal": _goal_with_progress(goal_manager.get()),
+            "progress": progress,
+        }
+
     @app.get("/")
     def index():
         return FileResponse(WEB_DIR / "index.html")
 
+    @app.get("/overlay.html")
+    def overlay_page():
+        return FileResponse(WEB_DIR / "overlay.html")
+
+    # ============================================================
+    # Fase 4: Resumo diário
+    # (os avisos de som/piscar/notificação continuam no extras.js, com /api/attention)
+    # ============================================================
+
+    class DailySummary:
+        def __init__(self, out_dir: Path) -> None:
+            self.file = out_dir / "daily_summary.json"
+            data = _read_json(self.file, {})
+            self._cache = data if isinstance(data, dict) and isinstance(data.get("summaries"), list) else {"summaries": []}
+            self._lock = threading.Lock()
+
+        @staticmethod
+        def _empty(date: str) -> dict:
+            return {"date": date, "sessions": [], "total_gold": 0, "total_exp": 0, "total_cp": 0, "total_rep": 0,
+                    "total_kills": 0, "total_drops": 0, "quests_done": 0, "goal_progress": []}
+
+        def add_session(self, farm: dict, goal: dict | None) -> None:
+            """Chamado quando uma sessão de farm é guardada (Parar captura ou Nova sessão)."""
+            now = datetime.now()
+            today = now.date().isoformat()
+            reps = farm.get("rep") or []
+            rep = sum(_int(r.get("gained")) for r in reps) if isinstance(reps, list) else _int(reps)
+            rep_hr = sum(_int(r.get("perHour")) for r in reps) if isinstance(reps, list) else 0
+            drops = farm.get("drops")
+            drops = len(drops) if isinstance(drops, list) else _int(drops)
+            entry = {
+                "time": now.isoformat(timespec="seconds"),
+                "elapsed": _int(farm.get("elapsedSec")), "kills": _int(farm.get("kills")),
+                "gold": _int(farm.get("gold")), "exp": _int(farm.get("exp")), "cp": _int(farm.get("cp")),
+                "rep": rep, "goldPerHour": _int(farm.get("goldPerHour")), "expPerHour": _int(farm.get("expPerHour")),
+                "cpPerHour": _int(farm.get("cpPerHour")), "repPerHour": rep_hr,
+                "quests": _int(farm.get("questsDone")), "drops": drops,
+                "map": farm.get("map"),
+            }
+            with self._lock:
+                summaries = self._cache["summaries"]
+                day = next((s for s in summaries if s.get("date") == today), None)
+                if not day:
+                    day = self._empty(today)
+                    summaries.append(day)
+                day["sessions"].append(entry)
+                day["total_gold"] += entry["gold"]
+                day["total_exp"] += entry["exp"]
+                day["total_cp"] += entry["cp"]
+                day["total_rep"] += entry["rep"]
+                day["total_kills"] += entry["kills"]
+                day["total_drops"] = day.get("total_drops", 0) + entry["drops"]
+                day["quests_done"] += entry["quests"]
+                if goal:
+                    p = self._goal_progress(goal)
+                    day["goal_progress"] = [{"name": goal.get("name"), **p}]
+                limit = now.date() - timedelta(days=30)
+                self._cache["summaries"] = [s for s in summaries if _parse_day(s.get("date")) >= limit]
+                _write_json(self.file, self._cache)
+
+        @staticmethod
+        def _goal_progress(goal: dict) -> dict:
+            mats = goal.get("materials", [])
+            need = sum(max(1, _int(m.get("need"), 1)) for m in mats)
+            have = sum(min(_int(m.get("have")), max(1, _int(m.get("need"), 1))) for m in mats)
+            done = sum(1 for m in mats if _int(m.get("have")) >= max(1, _int(m.get("need"), 1)))
+            return {"pct": round(have / need * 100) if need else 0, "done": done, "total": len(mats)}
+
+        def get(self, date: str) -> dict | None:
+            return next((s for s in self._cache["summaries"] if s.get("date") == date), None)
+
+        def get_today(self) -> dict | None:
+            return self.get(datetime.now().date().isoformat())
+
+        def get_all(self) -> list:
+            return self._cache["summaries"]
+
+        def generate_report(self, date: str | None = None) -> str:
+            target = date or datetime.now().date().isoformat()
+            s = self.get(target) or self._empty(target)
+            n = len(s["sessions"])
+            lines = [
+                f"=== AQW Infos - Resumo do dia ({s['date']}) ===",
+                f"Sessões de farm: {n}",
+                f"Tempo total: {sum(x['elapsed'] for x in s['sessions']) // 60} min",
+                f"Kills: {fmt(s['total_kills'])}",
+                f"Gold: {fmt(s['total_gold'])} ({fmt(sum(x['goldPerHour'] for x in s['sessions']) // max(1, n))}/h em média)",
+                f"XP: {fmt(s['total_exp'])}",
+                f"CP: {fmt(s['total_cp'])}",
+                f"Rep: {fmt(s['total_rep'])}",
+                f"Quests concluídas: {s['quests_done']}",
+                f"Drops: {fmt(s.get('total_drops', 0))}",
+            ]
+            if s["goal_progress"]:
+                gp = s["goal_progress"][0]
+                lines.append(f"Objetivo '{gp['name']}': {gp['pct']}% ({gp['done']}/{gp['total']} materiais)")
+            return "\n".join(lines)
+
+    def _parse_day(text) -> "datetime.date":
+        try:
+            return datetime.fromisoformat(str(text)).date()
+        except ValueError:
+            return datetime.min.date()
+
+    daily_summary = DailySummary(out_dir)
+
+    def _on_farm_saved(summary: dict) -> None:
+        try:
+            daily_summary.add_session(summary, _goal_with_progress(goal_manager.get()) if goal_manager.get() else None)
+        except Exception:
+            pass
+
+    session.on_farm_saved = _on_farm_saved
+
+    @app.get("/api/daily-summary")
+    def get_daily_summary(date: str | None = None):
+        if date:
+            s = daily_summary.get(date)
+            if not s:
+                raise HTTPException(404, "Data não encontrada")
+            return s
+        return {"today": daily_summary.get_today(), "all": daily_summary.get_all()}
+
+    @app.get("/api/daily-summary/report")
+    def get_daily_report(date: str | None = None):
+        return {"report": daily_summary.generate_report(date)}
+
+    @app.post("/api/daily-summary/save-session")
+    def save_daily_session():
+        """Guarda a sessão de farm atual no resumo do dia sem zerar a sessão."""
+        farm = session.farm()
+        if not farm.get("active"):
+            raise HTTPException(404, "Nenhuma sessão de farm ativa")
+        _on_farm_saved(farm)
+        return {"ok": True, "today": daily_summary.get_today()}
+
+    # ============================================================
+    # Fase 5: Qualidade de vida
+    # ============================================================
+
+    def _csv_response(rows: list[list], filename: str) -> Response:
+        buf = io.StringIO()
+        csv.writer(buf, delimiter=";").writerows(rows)  # ";" abre direto no Excel em português
+        safe = re.sub(r"[^\w.\-]", "_", filename.encode("ascii", "ignore").decode()) or "export.csv"
+        return Response(
+            content=("﻿" + buf.getvalue()).encode("utf-8"),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename={safe}"},
+        )
+
+    @app.get("/api/export/farm-csv")
+    def export_farm_csv():
+        """Histórico de sessões de farm em CSV."""
+        sessions = session.read_history()
+        if not sessions:
+            raise HTTPException(404, "Nenhuma sessão de farm salva")
+        rows = [["Personagem", "Início", "Duração (min)", "Kills", "Gold", "XP", "CP", "Quests", "Drops", "Mapas"]]
+        for s in sessions:
+            maps = "; ".join(f"{m.get('map')} ({m.get('kills', 0)} kills, {m.get('gold', 0)} gold)"
+                             for m in s.get("maps", []) if isinstance(m, dict))
+            drops = s.get("drops", 0)
+            rows.append([s.get("character", ""), s.get("start", ""), round(s.get("sec", 0) / 60, 1),
+                         s.get("kills", 0), s.get("gold", 0), s.get("exp", 0), s.get("cp", 0),
+                         s.get("quests", 0), len(drops) if isinstance(drops, list) else drops, maps])
+        return _csv_response(rows, "farm_history.csv")
+
+    @app.get("/api/export/goal-csv")
+    def export_goal_csv():
+        """Progresso do objetivo em CSV."""
+        goal = goal_manager.get()
+        if not goal:
+            raise HTTPException(404, "Nenhum objetivo ativo")
+        goal = _goal_with_progress(goal)
+        rows = [["Objetivo", goal.get("name", "")], ["Item alvo", goal.get("targetItem", "")],
+                ["Origem", goal.get("source", "")], ["Criado em", goal.get("createdAt", "")], [],
+                ["Material", "Necessário", "Tem", "Progresso %", "Fonte", "Local"]]
+        for m in goal["materials"]:
+            need = max(1, _int(m.get("need"), 1))
+            have = min(_int(m.get("have")), need)
+            rows.append([m.get("name", ""), need, have, round(have / need * 100), m.get("source", ""), m.get("location", "")])
+        return _csv_response(rows, f"goal_{goal.get('name', 'goal').replace(' ', '_')}.csv")
+
+    SIM_GROUPS = [("safe", "Pode descartar"), ("caution", "Pensar duas vezes"), ("seasonal", "Só volta no evento"),
+                  ("keep", "Não descarte (Rare)"), ("check", "Conferir antes")]
+
+    @app.post("/api/cleanup/simulate")
+    def simulate_cleanup(body: dict):
+        """Quanto espaço a limpeza liberaria. Usa a mesma conferência (e o mesmo cache) da aba Limpeza:
+        enquanto a wiki está sendo consultada, devolve {running, n, total} e a interface pergunta de novo."""
+        scope = body.get("scope") if body.get("scope") in ("all", "bank") else "discard"
+        result = cleanup_check(path=body.get("path") or None, refresh=False, scope=scope)
+        if result.get("running"):
+            return result
+        groups = result.get("groups", {})
+        safe = groups.get("safe", [])
+        return {
+            "scope": scope,
+            "total_items": result.get("checked", 0),
+            "groups": {label: len(groups.get(key, [])) for key, label in SIM_GROUPS},
+            "simulated_freed_slots": len(safe),
+            "total_slots_analyzed": result.get("checked", 0),
+            "slots": result.get("slots"),
+            "details": {
+                "can_discard": [{"name": r.get("name"), "qty": r.get("qty") or 1} for r in safe[:30]],
+                "think_twice": [{"name": r.get("name"), "reason": r.get("reason", "")}
+                                for r in groups.get("caution", [])[:30]],
+            },
+        }
+
+    MONTHS_PT = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto",
+                 "Setembro", "Outubro", "Novembro", "Dezembro"]
+
+    @app.get("/api/seasonal/calendar")
+    def get_seasonal_calendar():
+        """Próximos 12 meses com os eventos que costumam acontecer em cada um (lista de eventos da wiki)."""
+        job = wiki.events_status()
+        events = job.get("events") or []
+        now = datetime.now()
+        calendar = []
+        for i in range(12):
+            year, month = now.year + (now.month - 1 + i) // 12, (now.month - 1 + i) % 12 + 1
+            month_events = [{"name": ev.get("name"), "slug": ev.get("slug"), "date": ev.get("date", ""),
+                             "occasion": ev.get("occasion", ""),
+                             # um mês só = data certa; vários meses = o evento varia
+                             "confidence": "high" if len(ev.get("months") or []) == 1 else "medium"}
+                            for ev in events if month in (ev.get("months") or [])]
+            calendar.append({"month": f"{year}-{month:02d}", "label": f"{MONTHS_PT[month - 1]}/{year}",
+                             "events": month_events, "is_current": i == 0})
+        return {"calendar": calendar, "running": bool(job.get("running")), "loaded": bool(events)}
+
+    @app.get("/api/wiki/history")
+    def get_wiki_history():
+        """Páginas da wiki visitadas recentemente."""
+        data = _read_json(out_dir / "wiki_history.json", {"history": []})
+        return data if isinstance(data, dict) and isinstance(data.get("history"), list) else {"history": []}
+
+    @app.post("/api/wiki/history")
+    def add_wiki_history(body: dict):
+        slug = body.get("slug")
+        if not slug:
+            raise HTTPException(400, "Slug obrigatório")
+        history = get_wiki_history()
+        items = [h for h in history["history"] if h.get("slug") != slug]
+        items.insert(0, {"slug": slug, "title": body.get("title") or slug, "time": datetime.now().isoformat(timespec="seconds")})
+        history = {"history": items[:100]}
+        _write_json(out_dir / "wiki_history.json", history)
+        return history
+
+    @app.get("/api/shortcuts")
+    def get_shortcuts():
+        return {"shortcuts": [
+            {"keys": "Ctrl+K", "action": "Busca rápida (paleta)"},
+            {"keys": "Alt+O", "action": "Alternar Overlay In-Game"},
+            {"keys": "F1", "action": "Mostrar esta ajuda"},
+            {"keys": "Esc", "action": "Fechar janela/paleta"},
+            {"keys": "↑/↓", "action": "Navegar na paleta"},
+            {"keys": "Enter", "action": "Selecionar na paleta / Executar comando !"},
+            *({"keys": " / ".join([c["trigger"], *c["aliases"]]), "action": c["label"]} for c in SEARCH_COMMANDS),
+        ]}
+
+    @app.get("/api/update/check")
+    def check_update():
+        """Procura versão nova no GitHub Releases (só leitura; nada é baixado)."""
+        info = {"current": APP_VERSION, "latest": None, "has_update": False}
+        if not UPDATE_REPO:
+            return {**info, "error": "Repositório de atualização não configurado"}
+        try:
+            import urllib.request
+            req = urllib.request.Request(f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest",
+                                         headers={"User-Agent": "AQW-Infos"})
+            with urllib.request.urlopen(req, timeout=10) as resp:  # verificação SSL normal
+                data = json.loads(resp.read().decode())
+        except Exception as e:
+            return {**info, "error": str(e)}
+        latest = str(data.get("tag_name") or "").lstrip("vV")
+        return {**info, "latest": latest, "has_update": _version_tuple(latest) > _version_tuple(APP_VERSION),
+                "url": data.get("html_url", ""), "notes": (data.get("body") or "")[:500],
+                "published_at": data.get("published_at", "")}
+
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     app.state.session = session
+    app.state.goal_manager = goal_manager
+    app.state.overlay_config = overlay_config
+    app.state.daily_summary = daily_summary
+    app.state.wiki = wiki
     return app
 
 
