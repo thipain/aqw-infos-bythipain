@@ -33,6 +33,7 @@ const PAGES = {
   goal: ["Objetivo Único", "Seu alvo principal: progresso, materiais e tempo estimado"],
   planner: ["Planejador de farm", "O que falta para você conseguir um item"],
   dailies: ["Dailies", "Checklist com o tempo até o reset do servidor"],
+  classes: ["Guia de classes", "Qual classe sua usar para cada tarefa e o enhancement certo"],
   gear: ["Equipamento", "Melhor combinação de bônus com o que você tem"],
   cleanup: ["Limpeza", "Espaço usado e o que dá para tirar"],
   seasonal: ["Sazonais", "Eventos do mês e seus itens que não voltam"],
@@ -1137,6 +1138,7 @@ function injectTooltipKeys() {
     "goal": "plan-target",
     "planner": "plan-target",
     "dailies": "daily-freq",
+    "classes": "nav-classes",
     "gear": "gear-best",
     "cleanup": "cleanup-group",
     "seasonal": "seasonal-event",
@@ -2108,12 +2110,158 @@ async function initPhase45() {
   }
 }
 
+/* ============================================================
+   Guia de classes: o que usar para cada tarefa com o que você tem
+   ============================================================ */
+const cg = { data: null, seq: 0 };
+const ENH_TIP = {
+  Lucky: "Crítico e sorte: serve bem para quase toda classe",
+  Wizard: "Magia e intelecto: classes que batem com magia",
+  Fighter: "Força e dano físico",
+  Thief: "Crítico e esquiva",
+  Hybrid: "Metade força, metade magia",
+  Healer: "Cura e mana",
+  Spellbreaker: "Mana e resistência",
+  Armsman: "Defesa física",
+};
+
+async function loadClassGuide() {
+  const seq = ++cg.seq;
+  $("#cg-best").innerHTML = `<div class="none">Carregando...</div>`;
+  try {
+    const url = state.source ? `/api/classes?path=${encodeURIComponent(state.source)}` : "/api/classes";
+    const data = await api(url);
+    if (seq !== cg.seq) return;
+    cg.data = data;
+    renderClassGuide();
+  } catch (e) {
+    if (seq !== cg.seq) return;
+    cg.data = null;
+    $("#cg-stats").innerHTML = "";
+    $("#cg-alerts").innerHTML = "";
+    $("#cg-list").innerHTML = $("#cg-path").innerHTML = "";
+    $("#cg-best").innerHTML = `<div class="none">${e.message === "404"
+      ? "Sem captura: inicie a captura e entre no personagem (as classes chegam no login) ou escolha uma captura salva."
+      : `Não consegui montar o guia (${esc(e.message)}).`}</div>`;
+  }
+}
+
+const cgPlan = (name) => `<button class="btn btn-sm" data-cg-plan="${esc(name)}">Como conseguir</button>`;
+const cgRank = (c) => (c.maxed ? `<span class="tag equip">Rank 10</span>`
+  : `<span class="tag">Rank ${c.rank}</span>`);
+
+function cgEnhStatus(c) {
+  if (c.noEnh) return `<span class="tag" style="color:var(--red)" title="Sem enhancement: a classe fica bem mais fraca">Sem enhancement</span>`;
+  const rec = c.recommended?.length ? c.recommended.join(" ou ") : null;
+  const lvl = c.enhLevel ? ` ${c.enhLevel}` : "";
+  const base = `<span class="tag" title="${esc(ENH_TIP[c.enh] || "")}">${esc(c.enh)}${lvl}</span>`;
+  if (c.enhOutdated) return `${base} <span class="tag" style="color:var(--orange)" title="O enhancement está abaixo do seu level">Nível baixo</span>`;
+  if (c.enhMatch === "ok") return `${base} <span class="tag" style="color:var(--green)">✓ recomendado</span>`;
+  if (c.enhMatch === "lucky") return `${base} <span class="tag" title="Lucky funciona bem; o jogo sugere ${esc(rec)}">jogo sugere ${esc(rec)}</span>`;
+  if (c.enhMatch === "other") return `${base} <span class="tag" style="color:var(--orange)" title="O jogo sugere ${esc(rec)} para esta classe">jogo sugere ${esc(rec)}</span>`;
+  return base;
+}
+
+const cgTodo = (c) => !c.maxed || c.noEnh || c.enhOutdated || c.enhMatch === "other";
+
+function renderClassGuide() {
+  const d = cg.data;
+  if (!d) return;
+  const s = d.summary;
+  if (!s.total) {
+    $("#cg-stats").innerHTML = $("#cg-alerts").innerHTML = $("#cg-list").innerHTML = $("#cg-path").innerHTML = "";
+    $("#cg-best").innerHTML = `<div class="none">Esta captura não tem classes (o inventário só chega no login). Escolha outra captura no topo ou faça relog com a captura ligada.</div>`;
+    return;
+  }
+  $("#cg-stats").innerHTML = `
+    <div class="stat"><b>${s.total}</b><span>Classes suas</span></div>
+    <div class="stat"><b>${s.maxed}</b><span>No Rank 10</span></div>
+    <div class="stat"><b>${s.noEnh}</b><span>Sem enhancement</span></div>
+    <div class="stat"><b>${s.outdated}</b><span>Enhancement abaixo do level ${d.level}</span></div>`;
+
+  const alerts = [];
+  if (d.gearOutdated.length) {
+    alerts.push(`Equipamento com enhancement abaixo do seu level ${d.level}: ${d.gearOutdated
+      .map((g) => `<b>${esc(g.name)}</b> (${esc(g.enh || "?")} ${g.enhLevel})`).join(", ")}. Reenhanciar dá mais dano e defesa.`);
+  }
+  const eq = d.classes.find((c) => c.equipped);
+  if (eq && (eq.noEnh || eq.enhOutdated)) {
+    alerts.push(`A classe equipada (<b>${esc(eq.name)}</b>) está ${eq.noEnh ? "sem enhancement" : `com enhancement nível ${eq.enhLevel}`}.`);
+  }
+  $("#cg-alerts").innerHTML = alerts.length ? `<div class="warning" style="margin-bottom:16px">${alerts.map((a) => `<div>${a}</div>`).join("")}</div>` : "";
+
+  $("#cg-best").innerHTML = Object.entries(d.best).map(([role, b]) => `
+    <div class="cg-role">
+      <div class="cg-role-head"><b>${esc(b.label)}</b><small>${esc(b.desc)}</small></div>
+      ${b.use.length ? b.use.map((c, i) => `
+        <div class="row cg-pick${i === 0 ? " first" : ""}" data-cg-class="${esc(c.name)}">
+          <div style="min-width:0"><div class="name">${i === 0 ? "★ " : ""}${esc(c.name)}</div>
+            <div class="sub">${c.maxed ? "Rank 10" : `Rank ${c.rank}`}${c.enh ? ` · ${esc(c.enh)}` : " · sem enhancement"}</div></div>
+        </div>`).join("") : `<div class="none">Nenhuma classe sua da lista para isso.</div>`}
+      ${b.next.length ? `<div class="cg-next"><small class="muted">${b.use.length ? "Também vale ter:" : "Para isso, vale conseguir:"}</small>
+        ${b.next.map((n) => `<div class="cg-next-row" title="${esc(n.note)}"><span>${esc(n.name)}</span>${cgPlan(n.name)}</div>`).join("")}</div>` : ""}
+    </div>`).join("");
+
+  renderClassList();
+
+  $("#cg-path").innerHTML = d.path.map((step, i) => `
+    <div class="cg-step">
+      <div class="cg-step-head"><span class="cg-step-num">${i + 1}</span>
+        <div><b>${esc(step.title)}</b> <small class="muted">${step.done}/${step.classes.length}</small><div class="muted small">${esc(step.desc)}</div></div></div>
+      <div class="cg-step-list">${step.classes.map((c) => c.owned
+        ? `<span class="tag equip" title="Você tem (rank ${c.rank})">✓ ${esc(c.name)}${c.rank < 10 ? ` · R${c.rank}` : ""}</span>`
+        : `<button class="tag cg-missing" data-cg-plan="${esc(c.name)}" title="Ver como conseguir">${esc(c.name)}</button>`).join("")}</div>
+    </div>`).join("");
+}
+
+function renderClassList() {
+  const d = cg.data;
+  if (!d) return;
+  const q = fold($("#cg-q").value.trim());
+  const onlyGuide = $("#cg-only-guide").checked, onlyTodo = $("#cg-only-todo").checked;
+  const rows = d.classes.filter((c) => (!q || fold(c.name).includes(q)) && (!onlyGuide || c.inGuide) && (!onlyTodo || cgTodo(c)));
+  $("#cg-list").innerHTML = rows.map((c) => `
+    <div class="row cg-row" data-cg-class="${esc(c.name)}">
+      <div style="min-width:0">
+        <div class="name">${c.equipped ? `<span class="tag equip">Equipada</span> ` : ""}${esc(c.name)}</div>
+        <div class="sub">${c.roles.map((r) => esc(d.roles[r]?.label || r)).join(" · ") || "—"}${c.note ? ` · ${esc(c.note)}` : ""}</div>
+        <div class="tags" style="margin-top:4px">${cgEnhStatus(c)}</div>
+      </div>
+      <div class="right">${cgRank(c)}${c.maxed ? "" : `<div class="sub">faltam ${fmt(c.nextLeft)} CP</div>`}</div>
+    </div>`).join("") || `<div class="none">Nenhuma classe com esse filtro.</div>`;
+}
+
+function initClassGuide() {
+  ["#cg-q", "#cg-only-guide", "#cg-only-todo"].forEach((sel) => $(sel)?.addEventListener("input", renderClassList));
+  $("#tab-classes")?.addEventListener("click", (e) => {
+    const plan = e.target.closest("[data-cg-plan]");
+    if (plan) {
+      const name = plan.dataset.cgPlan;
+      showTab("planner");
+      $("#plan-q").value = name;
+      runPlan(name);
+      return;
+    }
+    const row = e.target.closest("[data-cg-class]");
+    if (row) {
+      const name = row.dataset.cgClass;
+      const it = (state.data?.items || []).find((i) => i.type === "Class" && i.name === name);
+      if (it) openItem(it.id);
+    }
+  });
+  $("#capture-select")?.addEventListener("change", () => {
+    if ($("#tab-classes")?.classList.contains("active")) loadClassGuide();
+  });
+}
+tabHooks.classes = loadClassGuide;
+
 /* Inicialização principal (substitui a original) */
 (async function init() {
   await initPhase1(); // Fase 1 primeiro
   await initPhase2(); // Fase 2
   await initPhase3(); // Fase 3
   await initPhase45(); // Fases 4+5
+  initClassGuide();
 
   state.status = await api("/api/status").catch(() => null);
   renderCapture();

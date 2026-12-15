@@ -968,3 +968,27 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)
 .modal-wrap { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.6); }
 .modal-box { width: min(560px, 100%); max-height: 85vh; overflow: auto; padding: 16px; }
 #overlay-toggle.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* --- Guia de classes --- */
+.cg-best { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.cg-role { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line); }
+.cg-role-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.cg-role-head b { font-family: Cinzel, serif; color: var(--heading); font-size: 15px; }
+.cg-role-head small { color: var(--muted); font-size: 11.5px; }
+.cg-pick.first { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.cg-pick.first .name { color: var(--accent-2); }
+.cg-next { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.cg-next-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; }
+.cg-filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.cg-filters input[type="search"] { flex: 1; min-width: 180px; }
+.card.wide .cg-list { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.cg-path { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.cg-step { padding: 10px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line); }
+.cg-step-head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; }
+.cg-step-num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--metal, var(--card-2)); border: 1px solid var(--frame); font-family: Cinzel, serif; font-weight: 800; color: var(--ornament, var(--heading)); }
+.cg-step-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.cg-missing { cursor: pointer; opacity: .75; }
+.cg-missing:hover { opacity: 1; color: var(--accent-2); }
+/* Cards de número montados como <b>valor</b><span>rótulo</span> (Objetivo, Resumo do Dia, Simulador, Classes) */
+.stat > b { display: block; font: 800 24px Cinzel, serif; color: var(--heading); font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0,0,0,.4); }
+.stat > span { display: block; color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; font-weight: 700; }

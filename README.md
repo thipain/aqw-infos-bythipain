@@ -45,6 +45,10 @@ script do Skua). Para gerar o .exe de novo: `powershell -File build.ps1`.
 - **Dailies**: checklist com reset à meia-noite de Nova York (horário do servidor). Botão para escolher
   as quests da Daily Quest Board; com a captura ligada, a daily é marcada sozinha ao entregar a quest.
 - **Busca rápida** (`Ctrl+K`): seus itens, telas, planejar um item ou buscar na wiki de qualquer lugar.
+- **Classes**: qual classe sua usar para farm, solo, suporte e ultra (com rank), o enhancement que a
+  própria classe recomenda no jogo x o que está nela, enhancement abaixo do seu level e um caminho
+  sugerido de classes com "Como conseguir" (abre no Planejador). Os papéis vêm de
+  `aqw_sniffer/web/class_guide.json` (sugestão da comunidade); uma cópia em `Documentos\AQW Infos\class_guide.json` tem prioridade.
 - **Equipamento, Limpeza, Sazonais**: melhor bônus por espaço, espaço usado/duplicados e
   eventos do mês (calendário montado das páginas de evento da wiki), com o "último mês" de cada
   evento e as conquistas que faltam ligadas a ele.
