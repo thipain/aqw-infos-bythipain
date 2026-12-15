@@ -33,6 +33,7 @@ const PAGES = {
   goal: ["Objetivo Único", "Seu alvo principal: progresso, materiais e tempo estimado"],
   planner: ["Planejador de farm", "O que falta para você conseguir um item"],
   dailies: ["Dailies", "Checklist com o tempo até o reset do servidor"],
+  ultras: ["Guia dos Ultras", "Classes recomendadas e como matar cada ultra boss"],
   classes: ["Guia de classes", "Qual classe sua usar para cada tarefa e o enhancement certo"],
   gear: ["Equipamento", "Melhor combinação de bônus com o que você tem"],
   cleanup: ["Limpeza", "Espaço usado e o que dá para tirar"],
@@ -1139,6 +1140,7 @@ function injectTooltipKeys() {
     "planner": "plan-target",
     "dailies": "daily-freq",
     "classes": "nav-classes",
+    "ultras": "nav-ultras",
     "gear": "gear-best",
     "cleanup": "cleanup-group",
     "seasonal": "seasonal-event",
@@ -2255,6 +2257,131 @@ function initClassGuide() {
 }
 tabHooks.classes = loadClassGuide;
 
+/* ============================================================
+   Guia dos Ultras: comps, quais classes você tem e o passo a passo
+   ============================================================ */
+const ul = { data: null, seq: 0, sel: null };
+const UL_STATUS_CLS = { weekly: "equip", available: "", seasonal: "warn", legacy: "", unknown: "" };
+const UL_CONF = {
+  comunidade: "Comp e passo a passo de guia da comunidade; mecânicas da AQW Wiki.",
+  parcial: "Guia da comunidade ainda incompleto; mecânicas da AQW Wiki.",
+  wiki: "Só mecânicas da AQW Wiki: ainda sem comp confirmada pela comunidade.",
+  estimativa: "Desafio antigo: estimativa a partir dos dados da AQW Wiki.",
+};
+
+async function loadUltraGuide() {
+  const seq = ++ul.seq;
+  if (!ul.data) $("#ul-list").innerHTML = `<div class="none">Carregando...</div>`;
+  try {
+    const url = state.source ? `/api/ultras?path=${encodeURIComponent(state.source)}` : "/api/ultras";
+    const data = await api(url);
+    if (seq !== ul.seq) return;
+    ul.data = data;
+    if (!ul.sel || !data.bosses.some((b) => b.id === ul.sel)) ul.sel = data.bosses[0]?.id || null;
+    $("#ul-about").textContent = `${data.about || ""} Atualizado em ${data.updated || "?"}.`;
+    renderUltraList();
+    renderUltraDetail();
+  } catch (e) {
+    if (seq !== ul.seq) return;
+    $("#ul-list").innerHTML = `<div class="none">Não consegui carregar o guia (${esc(e.message)}).</div>`;
+  }
+}
+
+const ulStatus = (b) => {
+  const st = ul.data.status[b.status] || { label: b.status };
+  return `<span class="tag ${UL_STATUS_CLS[b.status] || ""}" title="${esc(st.desc || "")}">${esc(b.season ? `${st.label} · ${b.season}` : st.label)}</span>`;
+};
+const ulStars = (n) => (n ? `<span class="ul-stars" title="Dificuldade ${n}/5">${"★".repeat(n)}${"☆".repeat(5 - n)}</span>` : "");
+
+function renderUltraList() {
+  const d = ul.data;
+  if (!d) return;
+  const q = fold($("#ul-q").value.trim());
+  const st = $("#ul-status").value;
+  const rows = d.bosses.filter((b) => (!q || fold(`${b.name} ${b.boss || ""}`).includes(q)) && (!st || b.status === st));
+  $("#ul-list").innerHTML = rows.map((b) => {
+    const best = b.comps.reduce((m, c) => Math.max(m, c.filled / (c.slots.length || 1)), 0);
+    const mine = d.hasCapture && b.comps.length ? `<span class="tag ${best ? "equip" : ""}" title="Classes suas que entram em alguma comp">${b.youCan.length} sua${b.youCan.length === 1 ? "" : "s"}</span>` : "";
+    return `
+    <div class="row ul-row${b.id === ul.sel ? " sel" : ""}${b.status === "unknown" ? " dim" : ""}" data-ul="${esc(b.id)}">
+      <div style="min-width:0"><div class="name">${esc(b.name)}</div>
+        <div class="sub">${b.join ? `/join ${esc(b.join)}` : "—"}${b.minLevel > 1 ? ` · nível ${b.minLevel}+` : ""}</div></div>
+      <div class="right">${ulStatus(b)}${mine}</div>
+    </div>`;
+  }).join("") || `<div class="none">Nenhum ultra com esse filtro.</div>`;
+}
+
+function ulSlot(s) {
+  const scroll = s.scroll ? ` <span class="tag" title="Usa Scroll of Enrage para tauntar">+ Scroll of Enrage</span>` : "";
+  const alts = s.classes.length > 1 ? `<div class="sub">ou ${s.classes.slice(1).map(esc).join(", ")}</div>` : "";
+  const right = s.have
+    ? `<span class="tag equip" title="Você tem ${esc(s.have.name)}">✓ você tem${s.have.rank < 10 ? ` · R${s.have.rank}` : ""}</span>`
+    : s.dupe ? `<span class="tag" title="Você já tem essa classe, mas ela está em outra vaga: esta é de outro jogador">outro jogador</span>`
+    : ul.data.hasCapture ? `<button class="btn btn-sm" data-cg-plan="${esc(s.classes[0])}">Como conseguir</button>` : "";
+  return `<div class="row ul-slot${s.have ? " have" : ""}">
+    <div style="min-width:0"><div class="name">${esc(s.have && s.have.class !== s.classes[0] ? s.have.class : s.classes[0])}${scroll}</div>
+      <div class="sub">${esc(s.role)}</div>${s.have && s.have.class !== s.classes[0] ? `<div class="sub">preferida: ${esc(s.classes[0])}</div>` : alts}</div>
+    <div class="right">${right}</div></div>`;
+}
+
+function renderUltraDetail() {
+  const d = ul.data, el = $("#ul-detail");
+  const b = d?.bosses.find((x) => x.id === ul.sel);
+  if (!b) { el.innerHTML = `<div class="none">Escolha um ultra na lista.</div>`; return; }
+  const facts = [
+    b.join && `<div><small class="muted">Entrar</small><b><code>/join ${esc(b.join)}</code> <button class="btn btn-sm" data-ul-copy="/join ${esc(b.join)}">Copiar</button></b></div>`,
+    b.minLevel > 1 && `<div><small class="muted">Nível mínimo</small><b>${b.minLevel}</b></div>`,
+    b.hp && `<div><small class="muted">HP</small><b>${esc(b.hp)}</b></div>`,
+    b.req && `<div><small class="muted">Requisito</small><b>${esc(b.req)}</b></div>`,
+    b.reward && `<div><small class="muted">Recompensa</small><b>${esc(b.reward)}</b></div>`,
+  ].filter(Boolean).join("");
+  const youCan = d.hasCapture && b.comps.length
+    ? (b.youCan.length
+      ? `<div class="ul-you">Você pode entrar com: ${b.youCan.map((c) => `<b>${esc(c.name)}</b>${c.rank < 10 ? ` (rank ${c.rank})` : ""} <span class="muted">— ${esc(c.role)}</span>`).join(" · ")}</div>`
+      : `<div class="ul-you warn">Nenhuma classe sua aparece nas comps deste ultra ainda.</div>`)
+    : "";
+  const scrollNote = b.usesScroll && d.hasCapture
+    ? `<div class="muted small">Scroll of Enrage na sua conta: <b>${fmt(d.enrage)}</b>${d.enrage ? "" : " (faça no SpellCrafting)"}.</div>` : "";
+  const comps = b.comps.map((c, i) => `
+    <details class="ul-comp" ${i === 0 ? "open" : ""}>
+      <summary><b>${esc(c.name)}</b>${d.hasCapture ? ` <span class="tag ${c.filled === c.slots.length ? "equip" : ""}">${c.filled}/${c.slots.length} suas</span>` : ""}${c.generic ? ` <span class="tag warn">genérica</span>` : ""}</summary>
+      ${c.note ? `<div class="muted small" style="margin:6px 0">${esc(c.note)}</div>` : ""}
+      <div class="list">${c.slots.map(ulSlot).join("")}</div>
+    </details>`).join("");
+  const steps = b.steps.length ? `<h4>Como matar</h4><ol class="ul-steps">${b.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : "";
+  const avoid = b.avoid.length ? `<h4>Não faça</h4><ul class="ul-avoid">${b.avoid.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "";
+  const mech = b.mechanics.length ? `<details class="ul-mech"><summary><b>Mecânicas (AQW Wiki)</b></summary>
+      ${b.mechanics.map((m) => `<div class="ul-mech-row"><b>${esc(m.name)}</b><span>${esc(m.text)}</span></div>`).join("")}</details>` : "";
+  el.innerHTML = `
+    <header><h3>${esc(b.name)}</h3><span class="hint">${b.boss && b.boss !== b.name ? `${esc(b.boss)} · ` : ""}${ulStatus(b)} ${ulStars(b.difficulty)}</span></header>
+    ${b.statusNote ? `<div class="muted small" style="margin-bottom:8px">${esc(b.statusNote)}</div>` : ""}
+    <p class="ul-summary">${esc(b.summary || "")}</p>
+    ${facts ? `<div class="ul-facts">${facts}</div>` : ""}
+    ${b.comps.length ? `<h4>Classes recomendadas</h4>${youCan}${scrollNote}${comps}` : ""}
+    ${steps}${avoid}${mech}
+    <div class="ul-foot"><span class="muted small">${esc(UL_CONF[b.confidence] || "")}</span>
+      <button class="btn btn-sm" data-ul-wiki="${esc(b.name)}">Abrir na wiki</button></div>`;
+}
+
+function initUltraGuide() {
+  $("#ul-q")?.addEventListener("input", renderUltraList);
+  $("#ul-status")?.addEventListener("change", renderUltraList);
+  $("#tab-ultras")?.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-ul]");
+    if (row) { ul.sel = row.dataset.ul; renderUltraList(); renderUltraDetail(); $("#ul-detail").scrollIntoView({ block: "nearest" }); return; }
+    const plan = e.target.closest("[data-cg-plan]");
+    if (plan) { showTab("planner"); $("#plan-q").value = plan.dataset.cgPlan; runPlan(plan.dataset.cgPlan); return; }
+    const copy = e.target.closest("[data-ul-copy]");
+    if (copy) {
+      navigator.clipboard?.writeText(copy.dataset.ulCopy).then(() => { copy.textContent = "Copiado"; setTimeout(() => (copy.textContent = "Copiar"), 1500); });
+      return;
+    }
+    const wiki = e.target.closest("[data-ul-wiki]");
+    if (wiki) { showTab("wiki"); $("#wiki-q").value = wiki.dataset.ulWiki; wikiSearch(wiki.dataset.ulWiki, false, true); }
+  });
+}
+tabHooks.ultras = loadUltraGuide;
+
 /* Inicialização principal (substitui a original) */
 (async function init() {
   await initPhase1(); // Fase 1 primeiro
@@ -2262,6 +2389,7 @@ tabHooks.classes = loadClassGuide;
   await initPhase3(); // Fase 3
   await initPhase45(); // Fases 4+5
   initClassGuide();
+  initUltraGuide();
 
   state.status = await api("/api/status").catch(() => null);
   renderCapture();

@@ -45,6 +45,10 @@ script do Skua). Para gerar o .exe de novo: `powershell -File build.ps1`.
 - **Dailies**: checklist com reset à meia-noite de Nova York (horário do servidor). Botão para escolher
   as quests da Daily Quest Board; com a captura ligada, a daily é marcada sozinha ao entregar a quest.
 - **Busca rápida** (`Ctrl+K`): seus itens, telas, planejar um item ou buscar na wiki de qualquer lugar.
+- **Ultras**: lista dos Ultra bosses (semanais, disponíveis, sazonais e antigos). Ao clicar num ultra:
+  /join, nível, HP, requisito, comps recomendadas com as classes que você já tem marcadas, passo a
+  passo da luta (ex.: o loop de taunt do Ultra Nulgath), o que não fazer e as mecânicas da wiki.
+  O conteúdo fica em `aqw_sniffer/web/ultra_guide.json`; uma cópia em `Documentos\AQW Infos\ultra_guide.json` tem prioridade.
 - **Classes**: qual classe sua usar para farm, solo, suporte e ultra (com rank), o enhancement que a
   própria classe recomenda no jogo x o que está nela, enhancement abaixo do seu level e um caminho
   sugerido de classes com "Como conseguir" (abre no Planejador). Os papéis vêm de
