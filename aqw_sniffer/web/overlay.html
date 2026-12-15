@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dage">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AQW Infos Overlay</title>
+  <script>try { let t = localStorage.getItem("theme") || "dage"; if (t === "system") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dage" : "artix"; document.documentElement.dataset.theme = t; } catch {}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    /* Overlay específico: compacto, sem scroll, fundo semi-transparente */
+    body { margin: 0; padding: 8px; background: transparent; overflow: hidden; font-size: 12.5px; }
+    .overlay-root { 
+      background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 12%, var(--card)), color-mix(in srgb, var(--accent) 4%, var(--bg-2)));
+      border: 1px solid var(--frame);
+      border-radius: 10px;
+      box-shadow: var(--panel-shadow), 0 0 0 1px var(--frame-hi);
+      padding: 10px 12px;
+      max-width: 100%;
+    }
+    .overlay-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+    .overlay-title { font-family: Cinzel, serif; font-size: 14px; color: var(--heading); display: flex; align-items: center; gap: 6px; }
+    .overlay-title::before { content: "🎯"; font-size: 12px; }
+    .overlay-close { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--frame); background: var(--bg-2); color: var(--muted); cursor: pointer; display: grid; place-items: center; font-size: 11px; flex-shrink: 0; }
+    .overlay-close:hover { border-color: var(--red); color: var(--red); }
+    
+    .overlay-section { margin-bottom: 8px; }
+    .overlay-section:last-child { margin-bottom: 0; }
+    .overlay-section-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 4px; font-weight: 700; }
+    
+    .stat-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-variant-numeric: tabular-nums; }
+    .stat-label { color: var(--muted); font-size: 11.5px; }
+    .stat-value { color: var(--text); font-weight: 600; text-align: right; min-width: 60px; }
+    .stat-value.gold { color: var(--gold); }
+    .stat-value.exp { color: var(--blue); }
+    .stat-value.cp { color: var(--purple); }
+    .stat-value.rep { color: var(--green); }
+    
+    .progress-mini { height: 6px; background: var(--bg-2); border: 1px solid var(--frame); border-radius: 3px; overflow: hidden; margin-top: 4px; }
+    .progress-mini span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 2px; transition: width .3s ease; }
+    
+    .quest-mini { padding: 4px 6px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; margin: 2px 0; }
+    .quest-mini.ready { border-color: color-mix(in srgb, var(--green) 50%, transparent); }
+    .quest-mini-name { font-weight: 600; font-size: 11.5px; display: flex; justify-content: space-between; gap: 6px; }
+    .quest-mini-bar { height: 4px; background: var(--card-2); border-radius: 2px; margin-top: 3px; overflow: hidden; }
+    .quest-mini-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--orange), var(--accent-2)); border-radius: 2px; transition: width .3s ease; }
+    
+    .goal-mini { padding: 6px 8px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, var(--card-2)), var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--frame)); border-radius: 8px; }
+    .goal-mini-name { font-weight: 600; font-size: 12px; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .goal-mini-bar { height: 6px; background: var(--bg-2); border: 1px solid var(--frame); border-radius: 3px; overflow: hidden; margin: 4px 0; }
+    .goal-mini-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 2px; transition: width .3s ease; }
+    .goal-mini-pct { font-size: 11px; color: var(--muted); text-align: right; }
+    
+    .overlay-hint { font-size: 10px; color: var(--muted); text-align: center; margin-top: 8px; opacity: 0.7; }
+    
+    /* Animação de entrada */
+    .overlay-root { animation: overlay-in .2s ease-out; }
+    @keyframes overlay-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+    
+    /* Reduz motion */
+    @media (prefers-reduced-motion: reduce) { .overlay-root { animation: none; } }
+  </style>
+</head>
+<body>
+<div class="overlay-root">
+  <header class="overlay-header">
+    <span class="overlay-title">AQW Infos</span>
+    <button class="overlay-close" id="overlay-close" title="Fechar overlay (Alt+O no app principal)">×</button>
+  </header>
+
+  <!-- Farm Stats -->
+  <section class="overlay-section" id="sec-farm" hidden>
+    <div class="overlay-section-title">Farm ao vivo</div>
+    <div class="stat-row"><span class="stat-label">Tempo</span><span class="stat-value" id="ov-time">0:00</span></div>
+    <div class="stat-row"><span class="stat-label">Kills</span><span class="stat-value" id="ov-kills">0</span></div>
+    <div class="stat-row"><span class="stat-label">Gold/hr</span><span class="stat-value gold" id="ov-goldhr">0</span></div>
+    <div class="stat-row"><span class="stat-label">XP/hr</span><span class="stat-value exp" id="ov-exphr">0</span></div>
+    <div class="stat-row"><span class="stat-label">CP/hr</span><span class="stat-value cp" id="ov-cphr">0</span></div>
+    <div class="stat-row"><span class="stat-label">Rep/hr</span><span class="stat-value rep" id="ov-rephr">0</span></div>
+  </section>
+
+  <!-- Classe atual -->
+  <section class="overlay-section" id="sec-class" hidden>
+    <div class="overlay-section-title">Classe equipada</div>
+    <div class="stat-row"><span class="stat-label" id="ov-class-name">—</span><span class="stat-value" id="ov-class-rank">Rank 0</span></div>
+    <div class="progress-mini"><span id="ov-class-progress" style="width:0%"></span></div>
+    <div class="stat-row" style="margin-top:4px"><span class="stat-label">Próximo rank</span><span class="stat-value" id="ov-class-eta">—</span></div>
+  </section>
+
+  <!-- Quests ativas -->
+  <section class="overlay-section" id="sec-quests" hidden>
+    <div class="overlay-section-title">Quests ativas</div>
+    <div id="ov-quests" class="quest-list"></div>
+  </section>
+
+  <!-- Objetivo -->
+  <section class="overlay-section" id="sec-goal" hidden>
+    <div class="overlay-section-title">Objetivo</div>
+    <div class="goal-mini">
+      <div class="goal-mini-name" id="ov-goal-name">—</div>
+      <div class="goal-mini-bar"><span id="ov-goal-progress" style="width:0%"></span></div>
+      <div class="goal-mini-pct" id="ov-goal-pct">0%</div>
+    </div>
+  </section>
+
+  <p class="overlay-hint">Segure <kbd>Alt</kbd> para clicar • Arraste para mover</p>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtTime = (s) => { const m = Math.floor(s/60), h = Math.floor(m/60); return h ? `${h}:${String(m%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}` : `${m}:${String(s%60).padStart(2,'0')}`; };
+
+let pollTimer = null;
+let config = { show_farm: true, show_goal: true, show_progress: true, show_quests: true };
+
+async function loadConfig() {
+  try {
+    const r = await fetch("/api/overlay/config");
+    config = await r.json();
+    applyConfig();
+  } catch {}
+  setTimeout(loadConfig, 3000); // pega mudanças feitas no app principal
+}
+
+function applyConfig() {
+  $("#sec-farm").hidden = !config.show_farm;
+  $("#sec-goal").hidden = !config.show_goal;
+  $("#sec-quests").hidden = !config.show_quests;
+  // progresso de classe sempre mostra se farm ativo
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/overlay/data");
+    const data = await r.json();
+    render(data);
+  } catch {}
+  pollTimer = setTimeout(poll, 2000); // 2s polling leve
+}
+
+function render(data) {
+  const farm = data.farm || {};
+  const goal = data.goal;
+  const progress = data.progress || {};
+
+  // Farm stats
+  if (config.show_farm && farm.active) {
+    $("#sec-farm").hidden = false;
+    $("#ov-time").textContent = fmtTime(farm.elapsed || 0);
+    $("#ov-kills").textContent = fmt(farm.kills || 0);
+    $("#ov-goldhr").textContent = fmt(farm.goldPerHour || 0);
+    $("#ov-exphr").textContent = fmt(farm.expPerHour || 0);
+    $("#ov-cphr").textContent = fmt(farm.cpPerHour || 0);
+    $("#ov-rephr").textContent = fmt(farm.repPerHour || 0);
+  } else {
+    $("#sec-farm").hidden = true;
+  }
+
+  // Classe atual
+  const cls = progress.class;
+  if (config.show_progress && cls) {
+    $("#sec-class").hidden = false;
+    $("#ov-class-name").textContent = cls.name;
+    $("#ov-class-rank").textContent = `Rank ${cls.rank}`;
+    const pct = cls.pct ?? 0;
+    $("#ov-class-progress").style.width = `${pct}%`;
+    const eta = cls.nextEtaMin;
+    $("#ov-class-eta").textContent = cls.nextLeft == null ? "Rank máximo" : eta ? `${fmt(cls.nextLeft)} CP · ${eta} min` : `${fmt(cls.nextLeft)} CP`;
+  } else {
+    $("#sec-class").hidden = true;
+  }
+
+  // Quests
+  if (config.show_quests && farm.quests?.length) {
+    $("#sec-quests").hidden = false;
+    const html = farm.quests.slice(0, 5).map(q => `
+      <div class="quest-mini ${q.ready ? 'ready' : ''}">
+        <div class="quest-mini-name">
+          <span>${esc(q.name)}</span>
+          <span>${fmt(q.have || 0)}/${fmt(q.need || 0)}</span>
+        </div>
+        <div class="quest-mini-bar"><span style="width:${q.need ? Math.min(100, Math.round(q.have / q.need * 100)) : 0}%"></span></div>
+      </div>`).join("");
+    $("#ov-quests").innerHTML = html;
+  } else {
+    $("#sec-quests").hidden = true;
+  }
+
+  // Objetivo
+  if (config.show_goal && goal?.active && goal?.materials?.length) {
+    $("#sec-goal").hidden = false;
+    const mats = goal.materials;
+    let totalNeed = 0, totalHave = 0;
+    mats.forEach(m => { const need = Number(m.need)||1; const have = Math.min(Number(m.have)||0, need); totalNeed+=need; totalHave+=have; });
+    const pct = totalNeed > 0 ? Math.round((totalHave/totalNeed)*100) : 0;
+    $("#ov-goal-name").textContent = goal.name;
+    $("#ov-goal-progress").style.width = `${pct}%`;
+    $("#ov-goal-pct").textContent = `${pct}%`;
+  } else {
+    $("#sec-goal").hidden = true;
+  }
+}
+
+// Fechar overlay
+$("#overlay-close").addEventListener("click", () => {
+  fetch("/api/overlay/config", { method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify({enabled:false}) });
+  window.close();
+});
+
+// Inicialização
+loadConfig().then(poll);
+
+// Limpa timer ao fechar
+window.addEventListener("beforeunload", () => { if (pollTimer) clearTimeout(pollTimer); });
+</script>
+</body>
+</html>
