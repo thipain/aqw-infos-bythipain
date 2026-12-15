@@ -1,0 +1,505 @@
+{
+  "updated": "2026-12-15",
+  "about": "Guia dos Ultras. Mecânicas, /join, HP e requisitos vêm das páginas da AQW Wiki. As comps e o passo a passo vêm de guias da comunidade (AQWG) e podem mudar com balanceamento de classes. Edite à vontade: uma cópia em Documentos\\AQW Infos\\ultra_guide.json tem prioridade.",
+  "sources": {
+    "wiki": "http://aqwwiki.wikidot.com/",
+    "aqwg": "https://sites.google.com/view/aqwg-net/ultra-bosses"
+  },
+  "status": {
+    "weekly": {"label": "Semanal", "desc": "Recompensa da quest reinicia toda sexta"},
+    "available": {"label": "Disponível", "desc": "Pode fazer quando quiser"},
+    "seasonal": {"label": "Sazonal", "desc": "Só aparece no mês do evento"},
+    "legacy": {"label": "Antigo", "desc": "Desafio antigo, fácil no nível 100; alguns pedem item ou evento"},
+    "unknown": {"label": "Sem guia", "desc": "Ainda sem informações neste app"}
+  },
+  "bosses": [
+    {
+      "id": "nulgath", "name": "Ultra Nulgath", "boss": "Nulgath the Archfiend",
+      "join": "ultranulgath", "minLevel": 80, "hp": "10.000.000 (Overfiend Blade: 1.000.000)",
+      "status": "available", "statusNote": "O botão no Event Hub tem ícone sazonal, mas o /join e a Inn at the Edge of Time levam até ele.",
+      "req": "Quest de Nulgath (Nulgath's Quests)", "reward": "Sin of the Abyss, Roentgenium of Nulgath",
+      "difficulty": 5, "confidence": "comunidade",
+      "summary": "Precisa de dois jogadores revezando taunt em loop para que os contratos fiquem só neles, e de cuidado com o Overfiend Blade.",
+      "comps": [
+        {"name": "Padrão (mais rápida)", "slots": [
+          {"classes": ["Void Highlord"], "role": "Taunt 1 + dano", "scroll": true},
+          {"classes": ["Void Highlord"], "role": "Taunt 2 + dano", "scroll": true},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["Legion Revenant", "ArchPaladin", "StoneCrusher", "LightCaster"], "role": "Suporte / dano em grupo"}]},
+        {"name": "Sem scroll (timing mais justo)", "note": "O taunt do Chaos Avenger dura 4s, contra 6s do Scroll of Enrage.", "slots": [
+          {"classes": ["Chaos Avenger"], "role": "Taunt 1 + dano"},
+          {"classes": ["Chaos Avenger"], "role": "Taunt 2 + dano"},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"}]},
+        {"name": "Alternativa", "note": "Os dois taunters precisam ser resistentes (AP, CAv, VHL ou LR).", "slots": [
+          {"classes": ["Void Highlord", "Dragon of Time", "ShadowWeaver of Time"], "role": "Dano", "scroll": true},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["ArchPaladin"], "role": "Taunt + cura", "scroll": true},
+          {"classes": ["Legion Revenant", "LightCaster"], "role": "Taunt + suporte", "scroll": true}]},
+        {"name": "Trio (com consumíveis)", "note": "LR: Malevolence + Sage + Potent Honour. AP: Fate + Battle + Enrage. LoO: Revitalise + Body + Enrage.", "slots": [
+          {"classes": ["Lord of Order"], "role": "Suporte + taunt", "scroll": true},
+          {"classes": ["ArchPaladin"], "role": "Cura + taunt", "scroll": true},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano"}]}
+      ],
+      "steps": [
+        "Antes de entrar, combinem quem é o Taunt 1 e quem é o Taunt 2. Ligue a Aura UI (Opções avançadas) para ver os contratos em cada um.",
+        "O grupo começa a bater. Uns 6 segundos depois, o Taunt 1 usa o Enrage (Scroll of Enrage ou a skill de taunt).",
+        "O Taunt 2 taunta quando o Nulgath falar \"Behold the power of the Abyss\". Esse ataque tem 14s de recarga, então os taunts dos dois nunca se sobrepõem.",
+        "O Taunt 1 taunta de novo uns 10 segundos depois (ou 5s depois que o Frailty dele sumir).",
+        "Daí em diante é um loop: cada taunter renova o Enrage quando o Frailty dele some. Assim só os dois recebem contratos e ninguém chega no segundo contrato (Despair) nem no terceiro (Stagnation).",
+        "Overfiend Blade: batam nele uns 10-20 segundos e troquem para o Nulgath. Em grupo bom ele morre por volta de 36-44s, antes do nuke dos 45s. O ideal é matar o Blade 0 a 2 vezes na luta toda."
+      ],
+      "avoid": [
+        "Deixar o Overfiend Blade vivo por mais de 45 segundos: ele solta um nuke que mata o grupo.",
+        "Matar o Blade sem necessidade: cada morte dá +50% de dano ao Nulgath, sem limite.",
+        "Taunt no cooldown sem combinar (método \"spam\"): pode juntar 2-3 contratos no mesmo jogador e matar o grupo."
+      ],
+      "mechanics": [
+        {"name": "Contracts of the Abyss (7s, área)", "text": "Frailty: -50% defesa por 10s. Quem já tem Frailty recebe Despair: -75% esquiva/crítico e -50% de dano. Quem tem Despair recebe Stagnation: sem defesa, -50% Haste e -80% de cura recebida."},
+        {"name": "Abyssal Charge (14s)", "text": "Carrega 4s e solta Wrath of the Abyss, que fica mais forte a cada Essence Gathered."},
+        {"name": "Essence Gathered", "text": "Toda vez que o Overfiend Blade morre, Nulgath ganha +50% de dano (acumula sem limite)."},
+        {"name": "Boss Shield", "text": "Dano acima de 100.000 num golpe é reduzido. Não pode ser atordoado."}
+      ]
+    },
+    {
+      "id": "drakath", "name": "Champion Drakath", "boss": "Champion Drakath",
+      "join": "championdrakath", "minLevel": 80, "hp": "20.000.000",
+      "status": "weekly", "req": "Quest \"The Final Showdown!\"", "reward": "Classe Chaos Avenger, Empowered Chaos Avenger's Greatsword",
+      "difficulty": 4, "confidence": "comunidade",
+      "summary": "Um ataque em todo o grupo a cada 2 milhões de HP perdidos: taunte logo antes de cada marca. Termina com um meteoro que é janela de dano.",
+      "comps": [
+        {"name": "Padrão", "slots": [
+          {"classes": ["Void Highlord"], "role": "Dano"},
+          {"classes": ["StoneCrusher"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Taunt + suporte", "scroll": true},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]},
+        {"name": "Alternativa 1", "slots": [
+          {"classes": ["Continuum Chronomancer"], "role": "Suporte + dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Taunt + suporte", "scroll": true},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]},
+        {"name": "Alternativa 2", "slots": [
+          {"classes": ["Dragon of Time", "Chaos Avenger", "Shaman"], "role": "Dano"},
+          {"classes": ["StoneCrusher"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Taunt + suporte", "scroll": true},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]},
+        {"name": "Alternativa 3", "slots": [
+          {"classes": ["Chaos Shaper"], "role": "Dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Taunt + suporte", "scroll": true},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]}
+      ],
+      "steps": [
+        "O taunter (normalmente o Lord of Order) taunta logo antes de cada marca de 2 milhões de HP: 18M, 16M, 14M e 12M (Chaorruption) e depois 8M, 6M e 4M (Chaos Blast). Só com scroll são 7 Scrolls of Enrage.",
+        "Aos 10M ele entra em Unleashed Chaos: ganha esquiva e velocidade. O auto ataque passa a tirar atributos (Crippled).",
+        "Aos 2M ele canaliza o meteoro por 20s e recebe +750% de dano: é a janela para matar. Se o meteoro cair, todos morrem.",
+        "Se um taunt falhar, considere resetar: cada nuke deixa ele mais forte para o resto da luta.",
+        "Equipamento: bônus de dano contra Chaos. AP e LoO podem preferir bônus contra All, que também aumenta a cura."
+      ],
+      "avoid": [
+        "Deixar o meteoro (2M de HP) terminar: mata o grupo e ele cura.",
+        "Esquecer um taunt numa marca de 2M: o ataque bate em todos e ele ganha +50% de dano."
+      ],
+      "mechanics": [
+        {"name": "Chaorruption", "text": "3.000 de dano verdadeiro em todos a cada 2M de HP perdidos até 12M. Cada uso: +50% de dano para ele."},
+        {"name": "Chaos Blast", "text": "3.500 de dano verdadeiro em todos de 8M a 4M, a cada 2M. Também ganha esquiva."},
+        {"name": "Auto ataque", "text": "Chaorrupted: +100% de dano recebido por 60s. Abaixo de 10M também aplica Crippled (-60% STR/INT/LCK)."},
+        {"name": "Summoning Meteor (2M)", "text": "Canaliza 20s recebendo +750% de dano. Depois, meteoro fatal em todos."}
+      ]
+    },
+    {
+      "id": "dage", "name": "Ultra Dage", "boss": "Dage the Dark Lord",
+      "join": "ultradage", "minLevel": 80, "hp": "6.500.000",
+      "status": "weekly", "req": "Quest \"Fail to the King\"", "reward": "Itens Empowered, reagentes do Legion Revenant",
+      "difficulty": 4, "confidence": "comunidade",
+      "summary": "Cura vira dano quando você está com Noxious Decay. Corra para a zona protegida a cada 15s e corte a cura dele com Decay.",
+      "comps": [
+        {"name": "Padrão", "slots": [
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["Legion DoomKnight"], "role": "Dano em grupo + Decay"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]},
+        {"name": "Alternativa 1", "slots": [
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["Legion DoomKnight"], "role": "Dano em grupo + Decay"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["Continuum Chronomancer"], "role": "Suporte / dano em grupo"}]},
+        {"name": "Alternativa 2", "slots": [
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["Legion DoomKnight"], "role": "Dano em grupo + Decay"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"}]},
+        {"name": "Alternativa 3", "slots": [
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["Legion Revenant"], "role": "Dano em grupo + Decay"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]}
+      ],
+      "steps": [
+        "Todos com o awe enhancement Health Vamp e perto do boss: roubo de vida NÃO é invertido pelo Noxious Decay (a Soul Siphon do Legion DoomKnight também funciona). Endurance Draught e Body Tonic ajudam.",
+        "Fique de olho na Aura UI: só cure quando o Noxious Decay sumir de você.",
+        "A cada 15s ele chama o Brute Undead: você tem 3s para ir até a zona destacada (dos dois lados da sala). Lá dentro o golpe tira só 20%.",
+        "A cada 60s ele carrega Summon Legion Mages por 10s. Há uma janela de uns 3s sem Decay para curar todo mundo.",
+        "Ele ganha uma cura contínua de 14s: aplique Decay nele (LDK em loop, LR spamando a skill 2 ou Scroll of Decay).",
+        "Logo depois vem o Energy Blast em todos: o Lord of Order usa Quixotic (ou o AP usa Righteous Seal). Dá para tauntar, mas deixa a luta mais lenta."
+      ],
+      "avoid": [
+        "Morrer: cada morte cura 500.000 de HP do Dage.",
+        "Usar cura enquanto está com Noxious Decay: ela vira dano.",
+        "Ficar fora da zona protegida no Brute Zone Strike."
+      ],
+      "mechanics": [
+        {"name": "Auto ataque (área)", "text": "Aeterna Nox: -15% de defesa por 11s, acumula sem limite. Ele ganha +10% de defesa por golpe."},
+        {"name": "Decaying Strike (8s)", "text": "Dano verdadeiro em todos e Noxious Decay: inverte cura direta e cura contínua por 11s."},
+        {"name": "Summon Brute Undead (15s)", "text": "Carrega 3s e solta Brute Zone Strike. Na zona protegida só 20% do dano."},
+        {"name": "Summon Legion Mages (60s)", "text": "Carrega 10s; ele ganha crítico, dano e cura contínua. Depois, Energy Blast em todos."},
+        {"name": "Soul Eater", "text": "Quando mata um jogador, recupera 500.000 de HP."}
+      ]
+    },
+    {
+      "id": "drago", "name": "Ultra Drago", "boss": "King Drago",
+      "join": "ultradrago", "minLevel": 80, "hp": "Bowmaster e Executioner antes; o Drago só toma dano depois",
+      "status": "weekly", "req": "Quest \"Mahapadma\" (Astravia Judgement)", "reward": "Prince Darkon's Poleaxe",
+      "difficulty": 4, "confidence": "comunidade",
+      "summary": "Mate Bowmaster, depois Executioner, depois o Drago, tudo em uns 3 minutos.",
+      "comps": [
+        {"name": "Padrão", "slots": [
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]},
+        {"name": "Alternativa 1", "slots": [
+          {"classes": ["ArchPaladin", "Dragonslayer General", "DeathKnight Lord"], "role": "Taunt + dano", "scroll": true},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]},
+        {"name": "Alternativa 2", "slots": [
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["ArchPaladin"], "role": "Cura"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic", "scroll": true}]}
+      ],
+      "steps": [
+        "Ordem: Bowmaster Algie, depois Executioner Dene, depois King Drago. O Drago não toma dano enquanto os dois estiverem vivos.",
+        "O Lord of Order fica no Executioner a luta toda e usa Quixotic nele logo antes do Bowmaster morrer, para anular o ataque forte do Bowmaster.",
+        "Seja rápido: se demorar, os dois aplicam muitos debuffs. Depois de uns 160s de luta começa o Judgement Day, que mata o grupo.",
+        "Equipamento: bônus de dano contra Human."
+      ],
+      "avoid": [
+        "Passar de uns 3 minutos de luta: o Judgement Day mata todos.",
+        "Bater no Drago antes dos outros dois morrerem."
+      ],
+      "mechanics": [
+        {"name": "Imune", "text": "King Drago não toma dano até Bowmaster Algie e Executioner Dene morrerem."},
+        {"name": "Judgement Day", "text": "Começa depois de 160s de combate; 20s depois, dano verdadeiro em todos e um DoT fatal em quem sobreviver."}
+      ]
+    },
+    {
+      "id": "darkon", "name": "Ultra Darkon", "boss": "Darkon the Conductor",
+      "join": "ultradarkon", "minLevel": 90, "hp": "22.222.222",
+      "status": "weekly", "req": "Quest \"The World\"", "reward": "Darkon's Debris 2",
+      "difficulty": 5, "confidence": "wiki",
+      "summary": "Teste de dano: precisa morrer antes de 4m30s. Aos 20% ele cura até 90% uma vez.",
+      "comps": [
+        {"name": "Base genérica (sem comp confirmada)", "generic": true, "note": "As fontes da comunidade que li ainda não fecharam uma comp para o Darkon. Esta é a base de suporte que aparece em quase todo Ultra, mais o seu melhor dano.", "slots": [
+          {"classes": ["Void Highlord", "Dragon of Time", "ShadowWeaver of Time"], "role": "Dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]}
+      ],
+      "steps": [
+        "É uma corrida: aos 4m30s ele lança End of the World e o Curtain Call mata todos. Grupo com muito dano.",
+        "Aos 70% de HP (uma vez) vem o Recitative: muito dano crítico e o Seed Planted, que vira Harvested (fatal) em quem estiver marcado.",
+        "Aos 20% de HP (uma vez) vem a Aria: ele cura até 90% e ganha muito dano por 50s, depois o dano dele zera.",
+        "Ninguém pode morrer: cada morte cura 750.000 de HP dele."
+      ],
+      "avoid": [
+        "Passar de 4m30s de luta.",
+        "Deixar alguém morrer (cura 750.000 nele)."
+      ],
+      "mechanics": [
+        {"name": "Auto ataque", "text": "Sempre crítico e tira muita esquiva."},
+        {"name": "The Cycle's End (30s)", "text": "+10% de dano recebido por acúmulo, até 10."},
+        {"name": "Special 1 (12s)", "text": "Dano verdadeiro de 90% do HP atual em um alvo."},
+        {"name": "Special 2 (5s)", "text": "Dano em todos e Elegy of Madness; em dobro atordoa 4s."},
+        {"name": "Recitative (70%) e Aria (20%)", "text": "Fases únicas: crítico alto e marca fatal; depois cura até 90%."}
+      ]
+    },
+    {
+      "id": "speaker", "name": "Ultra Speaker", "boss": "The First Speaker (Malgor)",
+      "join": "ultraspeaker", "minLevel": 90, "hp": "10.000.000",
+      "status": "weekly", "req": "Quest \"Your Hero\"", "reward": "Radiant Goddess of War",
+      "difficulty": 5, "confidence": "parcial",
+      "summary": "Cuidado com a zona do Equalize: entrar nela carregando certos debuffs mata. A comunidade usa \"4 taunts\" ou \"3+1\".",
+      "comps": [
+        {"name": "4 taunts (todos revezam)", "note": "Guia da comunidade ainda incompleto.", "slots": [
+          {"classes": ["Legion Revenant"], "role": "Dano em grupo + Decay"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["ArchPaladin", "Paladin Chronomancer"], "role": "Cura"},
+          {"classes": ["StoneCrusher"], "role": "Suporte"}]},
+        {"name": "3+1 (um taunter fixo)", "note": "Guia da comunidade ainda incompleto.", "slots": [
+          {"classes": ["Chaos Avenger"], "role": "Taunt + dano"},
+          {"classes": ["Legion Revenant"], "role": "Dano em grupo + Decay"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["ArchPaladin", "Paladin Chronomancer"], "role": "Cura"}]}
+      ],
+      "steps": [
+        "Magia Burn (a cada 7s) acumula +300% de dano mágico recebido: o taunt serve para espalhar ou segurar isso num jogador preparado.",
+        "Power Split (16s): ele se fortalece e se cura, e depois vem o Equalize na zona brilhante.",
+        "Antes do Equalize, quem está com Magia Burn, Stasis (o stun do Energy Burst) ou Sanctity sai da zona. Esses debuffs viram DoTs fatais (Shattered Will, Soul e Heart).",
+        "O Equalize limpa a Corruption (que acumula -7% de dano e defesa) e dá Sanctity por 45s."
+      ],
+      "avoid": [
+        "Ficar na zona do Equalize com Magia Burn, Stasis ou Sanctity.",
+        "Deixar o Magia Burn acumular muito num jogador só."
+      ],
+      "mechanics": [
+        {"name": "Shadowflame Slash (2s, área)", "text": "Corruption: -7% de dano e defesa por acúmulo, sem limite; Mana Drought: -40% INT."},
+        {"name": "Magia Draw (7s)", "text": "Carrega 2s; Magia Burn: +300% de dano mágico recebido por 18s, acumula."},
+        {"name": "Energy Draw (12s)", "text": "Carrega 2s; Energy Burst atordoa 6s (Stasis)."},
+        {"name": "Power Split (16s)", "text": "Fortalece e cura o boss; depois Equalize na zona brilhante."},
+        {"name": "Defesas", "text": "50% de esquiva, 50% de resistência a DoT, 50% de defesa. Ganha defesa a cada jogador que mata."}
+      ]
+    },
+    {
+      "id": "gramiel", "name": "Ultra Gramiel", "boss": "Gramiel the Graceful",
+      "join": "ultragramiel", "minLevel": 80, "hp": "7.500.000",
+      "status": "available", "req": "Hub do Ultra Gramiel (Lae's Quests)", "reward": "Quest \"Resuscitated Hope\"",
+      "difficulty": 5, "confidence": "wiki",
+      "summary": "Na fase 1 ele só toma 1 de dano por golpe: quebre os cristais primeiro. Quem segura o Focus acumula Vendetta, que mata com 5.",
+      "comps": [
+        {"name": "Base genérica (sem comp confirmada)", "generic": true, "note": "Ainda não tenho uma comp confirmada pela comunidade para o Gramiel. Ajuste quando o seu grupo tiver uma.", "slots": [
+          {"classes": ["Void Highlord", "Dragon of Time", "ShadowWeaver of Time"], "role": "Dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]}
+      ],
+      "steps": [
+        "Fase 1: o Gramiel só toma 1 de dano por golpe. Destrua os dois Grace Crystals. Cada cristal destruído solta Crystal Meltdown em todos: estejam com vida cheia.",
+        "Com os dois cristais quebrados, o escudo dele cai, mas ele fica muito mais forte (Grace Charge).",
+        "Celestial Ruin dá Vendetta em quem usa Focus (até 5). Com 5 acúmulos, o Grace Unleashed mata: revezem quem segura o Focus.",
+        "Aos 70%, 40% e 10% ele fica invulnerável 5s e solta o Celestial Vanquish. Isso limpa Vendetta e Death's Door.",
+        "Ninguém pode morrer: cada morte cura 750.000 e dá +20% de dano a ele."
+      ],
+      "avoid": [
+        "Deixar alguém chegar a 5 Vendetta.",
+        "Bater nele durante o Burning Ward: reflete 300 por golpe.",
+        "Deixar alguém morrer."
+      ],
+      "mechanics": [
+        {"name": "Grace Burst (10s)", "text": "Dano verdadeiro de 60% do HP atual em todos. Depois de 3 usos vem o Grace Shield e o Grace Drain."},
+        {"name": "Celestial Ruin", "text": "-40% de resistência por 45s e Vendetta em quem usa Focus."},
+        {"name": "Death's Door (10s)", "text": "60% do HP em quem tem Vendetta. Depois de 3 usos, Grace Unleashed mata quem tem 5 Vendetta."},
+        {"name": "Glory of Grace (área)", "text": "+2% de dano a cada jogador atingido, acumula."}
+      ]
+    },
+    {
+      "id": "ezrajal", "name": "Ultra Ezrajal", "boss": "Ultra Ezrajal",
+      "join": "ultraezrajal", "minLevel": 61, "hp": "2.500.000",
+      "status": "available", "req": "Quests de Sir Cole na Inn at the Edge of Time (/timeinn)", "reward": "Parte do Exalted Apotheosis (com Warden e Engineer)",
+      "difficulty": 3, "confidence": "comunidade",
+      "summary": "Pare de atacar quando ele preparar o Counter Attack: ele devolve todo o dano.",
+      "comps": [
+        {"name": "Padrão", "slots": [
+          {"classes": ["Void Highlord"], "role": "Dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo + taunt", "scroll": true},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["Frostval Barbarian", "Continuum Chronomancer"], "role": "Suporte"}]},
+        {"name": "Alternativa", "slots": [
+          {"classes": ["Dragon of Time", "Great Thief", "Chrono Commandant", "Dragonslayer General"], "role": "Dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte + taunt", "scroll": true},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["LightCaster", "Frostval Barbarian"], "role": "Suporte"}]}
+      ],
+      "steps": [
+        "Ele trava uma skill sua de cada vez (inclusive awe enhancement e scrolls).",
+        "Counter Cast (a cada 40s): quando ele começar a carregar, aperte ESC para parar o auto ataque e não ataque até o Counter Attack sumir (6s).",
+        "O Celestial Prism Explosion cura ele com base no dano causado: mantenha o grupo com vida."
+      ],
+      "avoid": ["Atacar durante o Counter Attack: todo o dano volta para você."],
+      "mechanics": [
+        {"name": "Counter Cast (40s)", "text": "Carrega 2s; Counter Attack por 6s anula o dano recebido e reflete."},
+        {"name": "Celestial Prism Explosion (8s)", "text": "Dano verdadeiro em todos e cura o boss."},
+        {"name": "Trava de skill", "text": "Trava uma skill por vez; travar outra só renova a primeira."}
+      ]
+    },
+    {
+      "id": "warden", "name": "Ultra Warden", "boss": "Ultra Warden",
+      "join": "ultrawarden", "minLevel": 61, "hp": "1.500.000",
+      "status": "available", "req": "Quests de Sir Cole na Inn at the Edge of Time (/timeinn)", "reward": "Parte do Exalted Apotheosis",
+      "difficulty": 3, "confidence": "comunidade",
+      "summary": "A cada 5% de HP perdido ele deixa até 3 jogadores com 1 de vida. No fim, o LR taunta o enrage.",
+      "comps": [
+        {"name": "Padrão (mesma do Ezrajal)", "slots": [
+          {"classes": ["Void Highlord"], "role": "Dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte + taunt do enrage", "scroll": true},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["Frostval Barbarian", "Continuum Chronomancer"], "role": "Suporte"}]}
+      ],
+      "steps": [
+        "Celestial Shockwaves: a cada 5% de HP perdido, até 3 alvos ficam com 1 de vida (dá para segurar com Focus). Curem logo depois de cada marca.",
+        "Cada auto ataque tem 7% de chance de atordoar 6s, sem como evitar.",
+        "Aos 30% ele entra em Berserk (ataca a cada 1s). O Legion Revenant usa o Scroll of Enrage perto de 450.000 de HP; com todos os buffs o Arcane Shield segura."
+      ],
+      "avoid": ["Deixar a próxima marca de 5% chegar com o grupo ainda com pouca vida."],
+      "mechanics": [
+        {"name": "Celestial Shockwaves", "text": "A cada 5% do HP máximo: dano verdadeiro de (HP atual - 1) em até 3 alvos; ele cura por alvo atingido."},
+        {"name": "Petrifying Scream", "text": "7% de chance por auto ataque: dano mágico e 6s de stun."},
+        {"name": "Berserk (30%)", "text": "+60% acerto, +30% crítico e esquiva, auto ataque a cada 1s."}
+      ]
+    },
+    {
+      "id": "engineer", "name": "Ultra Engineer", "boss": "Ultra Engineer",
+      "join": "ultraengineer", "minLevel": 61, "hp": "1.000.000 (+ 2 drones)",
+      "status": "available", "req": "Quests de Sir Cole na Inn at the Edge of Time (/timeinn)", "reward": "Parte do Exalted Apotheosis",
+      "difficulty": 3, "confidence": "comunidade",
+      "summary": "Não ande para frente ao entrar. Mate Defense Drone, depois Attack Drone, depois o Engineer.",
+      "comps": [
+        {"name": "Padrão (mesma do Ezrajal)", "slots": [
+          {"classes": ["Void Highlord"], "role": "Dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte + taunt", "scroll": true},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["Frostval Barbarian", "Continuum Chronomancer", "ArchPaladin"], "role": "Suporte"}]}
+      ],
+      "steps": [
+        "Ao entrar na sala NÃO ande para frente: você leva um golpe que mata. Deixe alguém com ataque de longo alcance puxar primeiro.",
+        "Ordem: Defense Drone, depois Attack Drone, depois o Engineer. Ele não toma dano enquanto os drones estiverem vivos.",
+        "Se o Defense Drone ficar vivo, ele prepara um Counter Attack: pare de atacar, como no Ezrajal.",
+        "A cada 45s vem o Devastator Beam, impossível de evitar. O dano é dividido entre quem está na luta, então todos devem estar no combate.",
+        "Em sala pública, um ArchPaladin deixa a luta mais lenta e segura."
+      ],
+      "avoid": ["Andar para frente ao entrar.", "Bater no Engineer com os drones vivos."],
+      "mechanics": [
+        {"name": "Laser Shot (2s, área)", "text": "Dano verdadeiro que sempre acerta e cura o Engineer."},
+        {"name": "Devastator Beam (45s)", "text": "Carrega 4s; dano verdadeiro dividido pelo número de jogadores."},
+        {"name": "Drones", "text": "Enquanto os drones vivem, o Engineer não toma dano."}
+      ]
+    },
+    {
+      "id": "avatar-tyndarius", "name": "Ultra Avatar Tyndarius", "boss": "Ultra Avatar Tyndarius",
+      "join": "ultratyndarius", "minLevel": 61, "hp": "6.000.000 (+ 2 Fire Orbs)",
+      "status": "available", "req": "Quest \"Avatar of Fire\" (Galanoth)", "reward": "Infernal Flame Pyromancer, Infernal Flame Khopesh",
+      "difficulty": 4, "confidence": "comunidade",
+      "summary": "Dois orbes e o boss em loop: orbe da esquerda, orbe da direita, Tyndarius. Taunt o tempo todo.",
+      "comps": [
+        {"name": "Padrão", "slots": [
+          {"classes": ["ShadowWeaver of Time"], "role": "Taunt + dano"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]},
+        {"name": "Alternativa", "note": "Na vaga do taunt, nesta ordem de preferência.", "slots": [
+          {"classes": ["Continuum Chronomancer", "Chrono Commandant", "Dragon of Time", "Chaos Avenger", "Dragonslayer General", "DeathKnight Lord"], "role": "Taunt + dano", "scroll": true},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Suporte + Quixotic"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]}
+      ],
+      "steps": [
+        "Mate os dois orbes e depois o Tyndarius, em loop: orbe da esquerda, orbe da direita, Tyndarius.",
+        "Só um orbe vivo por vez: garanta que eles nasçam separados.",
+        "O taunter mantém o taunt o luta toda (skill ou Scroll of Enrage).",
+        "Grupo forte com ShadowWeaver of Time pode ignorar os orbes e bater só no Tyndarius, mas o taunt fica mais apertado."
+      ],
+      "avoid": ["Deixar os dois orbes vivos ao mesmo tempo."],
+      "mechanics": [
+        {"name": "Drawing Power (45s)", "text": "Dano em dobro por 15s."},
+        {"name": "Elusion (45s)", "text": "+50% esquiva e +200% acerto por 20s."},
+        {"name": "Imminent Doom (45s)", "text": "+120% de chance de crítico por 15s."}
+      ]
+    },
+    {
+      "id": "kala", "name": "Ultra Kala", "boss": "Batara Kala",
+      "join": "ultrakala", "minLevel": 61, "hp": "2.000.000",
+      "status": "seasonal", "season": "Agosto (Dia da Indonésia)", "req": "Quest \"Kala-mity Time\"", "reward": "Kala's Living Head (em /kala)",
+      "difficulty": 2, "confidence": "comunidade",
+      "summary": "Sem mecânica para contornar: com um bom grupo, é só bater.",
+      "comps": [
+        {"name": "Padrão", "slots": [
+          {"classes": ["Void Highlord"], "role": "Dano em grupo"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Suporte"},
+          {"classes": ["ArchPaladin"], "role": "Cura"}]}
+      ],
+      "steps": ["Bata direto. Depois de 4 Devours ele deixa todos vulneráveis (+50% de dano recebido por 10s): segure a cura para esse momento."],
+      "avoid": [],
+      "mechanics": [
+        {"name": "Devour (4s, área)", "text": "Ele ganha dano e cura contínua; todos levam um DoT de 10s."},
+        {"name": "Vulnerable", "text": "Depois de 4 Devours: +50% de dano recebido em todos por 10s."}
+      ]
+    },
+    {
+      "id": "iara", "name": "Ultra Iara", "boss": "Ultra Iara",
+      "join": "ultraiara", "minLevel": 61, "hp": "1.500.000",
+      "status": "seasonal", "season": "Setembro (Dia do Brasil)", "req": "Quest \"The Test of Will\" (Batista)", "reward": "Iara's Brush, Acolyte's Staff, Water Orb",
+      "difficulty": 2, "confidence": "comunidade",
+      "summary": "Sem mecânica específica. O Drowsy acumula: para limpar, saia da tela do boss e troque de classe.",
+      "comps": [
+        {"name": "Padrão", "slots": [
+          {"classes": ["Void Highlord"], "role": "Dano em grupo"},
+          {"classes": ["Void Highlord"], "role": "Dano em grupo"},
+          {"classes": ["Legion Revenant"], "role": "Suporte / dano em grupo"},
+          {"classes": ["Lord of Order"], "role": "Suporte"}]}
+      ],
+      "steps": ["Bata direto. Se o Drowsy acumular demais, saia da tela do boss e troque de classe para limpar os debuffs."],
+      "avoid": ["Deixar o Drowsy acumular sem limpar."],
+      "mechanics": [{"name": "Lullaby (8s, todos)", "text": "Drowsy: menos Haste, acerto, crítico e dano; +15% de dano recebido; acumula sem limite por 15s."}]
+    },
+    {
+      "id": "tyndarius-old", "name": "Ultra Tyndarius (Ring of Fire)", "boss": "Ultra Tyndarius",
+      "join": "ultraflamelord", "minLevel": 15, "hp": "233.850",
+      "status": "legacy", "req": "Falar com Pyralis em LavaRun", "reward": "Blazing Light, Tyndarius's Wrath, Tyndarius's Protection",
+      "difficulty": 1, "confidence": "estimativa",
+      "summary": "Desafio antigo (nível 55). Um nível 100 com uma classe forte faz sozinho.", "comps": [], "steps": [], "avoid": [], "mechanics": []
+    },
+    {
+      "id": "phedra", "name": "Ultra Phedra", "boss": "Ultra Phedra",
+      "join": "ultraphedra", "minLevel": 15, "hp": "233.850",
+      "status": "legacy", "req": "Falar com Pyralis em LavaRun", "reward": "Flame Titan Gryphon, Ultra Flame Titan Spirit",
+      "difficulty": 1, "confidence": "estimativa",
+      "summary": "Desafio antigo (nível 55). Um nível 100 com uma classe forte faz sozinho.", "comps": [], "steps": [], "avoid": [], "mechanics": []
+    },
+    {
+      "id": "lobthulhu", "name": "Ultra Lobthulhu", "boss": "Ultra Lobthulhu",
+      "join": "ultralob", "minLevel": 1, "hp": "233.850",
+      "status": "legacy", "req": "Falar com Phione em Shipwreck com um Lobthulu Claw no inventário", "reward": "Gilded Lobthulhu Pet, Gilded Lobthulhu Scythe",
+      "difficulty": 1, "confidence": "estimativa",
+      "summary": "Desafio antigo (nível 55). Precisa do Lobthulu Claw para entrar.", "comps": [], "steps": [], "avoid": [], "mechanics": []
+    },
+    {
+      "id": "carnax", "name": "Ultra Carnax", "boss": "Ultra Carnax",
+      "join": "ultracarnax", "minLevel": 1, "hp": "625.390",
+      "status": "legacy", "req": "AQ Lesson ou Book of Lore", "reward": "Eye of Ultra Carnax, badge Ultra-Carnax",
+      "difficulty": 1, "confidence": "estimativa",
+      "summary": "Desafio antigo (nível 50). O Devastator Beam (40s) divide o dano entre quem está lutando.", "comps": [], "steps": [], "avoid": [],
+      "mechanics": [{"name": "Devastator Beam (40s)", "text": "Carrega 4s; dano alto dividido entre todos na luta."}]
+    },
+    {
+      "id": "alteon", "name": "Ultra Alteon", "boss": "Ultra Chaos Alteon",
+      "join": "ultraalteon", "minLevel": 1, "hp": "270.000",
+      "status": "legacy", "req": "Museum (Gauntlet Boss) ou Swordhaven Falls", "reward": "King Alteon Pet, Chaos King Crown",
+      "difficulty": 1, "confidence": "estimativa",
+      "summary": "Desafio antigo (nível 57). Aos 50% ele carrega um escudo por 10s: quebre os 20.000 de escudo antes do Chaos Bomb.", "comps": [], "steps": [],
+      "avoid": ["Deixar o King's Shield carregar até o fim."],
+      "mechanics": [{"name": "King's Shield (50%)", "text": "10s carregando com um escudo de 20.000; depois Chaos Bomb em todos."}]
+    },
+    {
+      "id": "lionfang", "name": "Ultra Lionfang", "boss": "Ultra Lionfang",
+      "join": "ultralionfang", "minLevel": 1, "hp": "425.000",
+      "status": "legacy", "req": "The Storm Temple, falar com Madra", "reward": "Chaos Lionfang Armor, Leonine Storm",
+      "difficulty": 1, "confidence": "estimativa",
+      "summary": "Desafio antigo (nível 50). O Absorb atordoa e depois tira 40% do seu dano por 30s.", "comps": [], "steps": [], "avoid": [],
+      "mechanics": [{"name": "Absorb (25s)", "text": "Stun de 3s e depois Drain Whip: ele ganha dano e você perde dano e cura por 30s."}]
+    },
+    {
+      "id": "brutalcorn", "name": "Ultra Brutalcorn", "boss": "SMU BrutalCorn",
+      "join": "ultrabrutalcorn", "minLevel": 1, "hp": "1.951.170",
+      "status": "legacy", "statusNote": "Ligado ao evento de aniversário do AQW.", "req": "Quests de Artix", "reward": "SMU Brutalcorn's Horn",
+      "difficulty": 1, "confidence": "estimativa",
+      "summary": "Desafio antigo (nível 65). Sem mecânica relevante para um nível 100.", "comps": [], "steps": [], "avoid": [], "mechanics": []
+    },
+    {"id": "chairman", "name": "Ultra Chairman", "join": "", "status": "unknown", "summary": "Ainda sem guia neste app.", "comps": [], "steps": [], "avoid": [], "mechanics": []},
+    {"id": "dreadfight", "name": "Ultra Dreadfight", "join": "", "status": "unknown", "summary": "Ainda sem guia neste app.", "comps": [], "steps": [], "avoid": [], "mechanics": []},
+    {"id": "franken", "name": "Ultra Franken", "join": "", "status": "unknown", "summary": "Ainda sem guia neste app.", "comps": [], "steps": [], "avoid": [], "mechanics": []},
+    {"id": "frostfang", "name": "Ultra Frostfang", "join": "", "status": "unknown", "summary": "Ainda sem guia neste app.", "comps": [], "steps": [], "avoid": [], "mechanics": []},
+    {"id": "ultravoid", "name": "UltraVoid", "join": "", "status": "unknown", "summary": "Ainda sem guia neste app.", "comps": [], "steps": [], "avoid": [], "mechanics": []}
+  ]
+}

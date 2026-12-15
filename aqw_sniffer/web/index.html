@@ -93,6 +93,10 @@
         <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16M9 15l2 2 4-4"/></svg>
         <span>Dailies</span>
       </button>
+      <button class="nav-item" data-tab="ultras">
+        <svg viewBox="0 0 24 24"><path d="M12 2c1 3 4 4 4 8a4 4 0 0 1-8 0c0-2 1-3 1-3s-3 1-3 6a6 6 0 0 0 12 0c0-6-6-8-6-11Z"/></svg>
+        <span>Ultras</span>
+      </button>
       <button class="nav-item" data-tab="classes">
         <svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 4 3.5 7 8 8 4.5-1 8-4 8-8V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
         <span>Classes</span>
@@ -463,6 +467,28 @@
           <header><h3>Caminho sugerido</h3><span class="hint">Ordem comum de classes, do começo ao fim de jogo. Clique numa que falta para ver como conseguir.</span></header>
           <div id="cg-path" class="cg-path"></div>
         </article>
+      </section>
+
+      <!-- ULTRAS -->
+      <section id="tab-ultras" class="panel">
+        <div class="ul-layout">
+          <article class="card ul-side">
+            <header><h3>Ultra bosses</h3></header>
+            <div class="ul-filters">
+              <input id="ul-q" type="search" placeholder="Filtrar ultra..." autocomplete="off">
+              <select id="ul-status">
+                <option value="">Todos</option>
+                <option value="weekly">Semanais</option>
+                <option value="available">Disponíveis</option>
+                <option value="seasonal">Sazonais</option>
+                <option value="legacy">Antigos</option>
+              </select>
+            </div>
+            <div id="ul-list" class="list ul-list"></div>
+          </article>
+          <article class="card ul-detail" id="ul-detail"></article>
+        </div>
+        <p class="muted small" id="ul-about" style="margin-top:12px"></p>
       </section>
 
       <!-- LIMPEZA -->

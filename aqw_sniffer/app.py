@@ -31,6 +31,7 @@ from .bank_import import BankImporter, default_exports_dir
 from .collector import Collector
 from .discard import check_inventory
 from . import classes as class_guide
+from . import ultras as ultra_guide
 from .planner import Planner, norm_name
 from .translate import Translator
 from .wiki import WikiClient, bundled_packs
@@ -157,6 +158,7 @@ TOOLTIPS = {
     "nav-reputation": "Rank de cada facção e quanto falta para o próximo.",
     "nav-badges": "Conquistas (badges) que ainda faltam na sua conta.",
     "nav-classes": "Qual classe sua usar para farm, solo, suporte e ultra, e se o enhancement está certo.",
+    "nav-ultras": "Todos os Ultra bosses: classes recomendadas, quais você já tem e o passo a passo de cada luta.",
     "nav-history": "O que mudou entre duas capturas (itens ganhos e perdidos).",
     "onboarding": "Assistente de primeira execução: detecta AQW, orienta captura, roda script Skua, escolhe objetivo.",
 }
@@ -194,6 +196,7 @@ SEARCH_COMMANDS = [
     {"trigger": "!daily", "aliases": ["!d"], "label": "Dailies", "desc": "Abre a aba Dailies com checklist do dia", "action": "tab:dailies"},
     {"trigger": "!wiki", "aliases": ["!w"], "label": "Buscar na Wiki", "desc": "Abre a Wiki e busca o termo (ex.: !wiki Legion Revenant)", "action": "tab:wiki", "needs_query": True},
     {"trigger": "!classes", "aliases": ["!cl"], "label": "Guia de classes", "desc": "Abre o Guia de classes (o que usar para farm, solo, suporte e ultra)", "action": "tab:classes"},
+    {"trigger": "!ultras", "aliases": ["!ul"], "label": "Guia dos Ultras", "desc": "Abre o Guia dos Ultras (comps e como matar cada ultra boss)", "action": "tab:ultras"},
     {"trigger": "!gear", "aliases": ["!ge"], "label": "Equipamento", "desc": "Abre a aba Equipamento (melhores bônus)", "action": "tab:gear"},
     {"trigger": "!season", "aliases": ["!s", "!saz"], "label": "Sazonais", "desc": "Abre a aba Sazonais (eventos do mês)", "action": "tab:seasonal"},
     {"trigger": "!badges", "aliases": ["!b"], "label": "Conquistas", "desc": "Abre a aba Conquistas (badges que faltam)", "action": "tab:badges"},
@@ -770,6 +773,16 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
         return job["result"]
 
     discard_jobs: dict[str, dict] = {}
+
+    @app.get("/api/ultras")
+    def ultras_guide(path: str | None = None):
+        """Guia dos Ultras. Funciona sem captura; com captura, marca as classes que você já tem em cada comp."""
+        try:
+            data = _load(path)
+        except HTTPException:
+            data = {}
+        return {"character": data.get("character"),
+                **ultra_guide.build(data.get("sections", {}), ultra_guide.load_guide(out_dir.parent))}
 
     @app.get("/api/classes")
     def classes_guide(path: str | None = None):

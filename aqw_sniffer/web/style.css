@@ -992,3 +992,34 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)
 /* Cards de número montados como <b>valor</b><span>rótulo</span> (Objetivo, Resumo do Dia, Simulador, Classes) */
 .stat > b { display: block; font: 800 24px Cinzel, serif; color: var(--heading); font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0,0,0,.4); }
 .stat > span { display: block; color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; font-weight: 700; }
+
+/* Guia dos Ultras */
+.ul-layout { display: grid; grid-template-columns: minmax(250px, 320px) 1fr; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .ul-layout { grid-template-columns: 1fr; } }
+.ul-side { position: sticky; top: 0; }
+.ul-filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.ul-filters input { flex: 1; min-width: 0; }
+.ul-list { max-height: calc(100vh - 260px); overflow-y: auto; }
+.ul-row { cursor: pointer; }
+.ul-row .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ul-row.sel { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.ul-row.dim { opacity: .55; }
+.ul-stars { color: var(--gold, #e8b64c); letter-spacing: 1px; font-size: 12px; }
+.ul-summary { font-size: 14px; margin: 0 0 12px; }
+.ul-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; margin-bottom: 14px; }
+.ul-facts > div { display: flex; flex-direction: column; gap: 2px; }
+.ul-facts code { font-size: 13px; }
+.ul-detail h4 { font-family: Cinzel, serif; color: var(--heading); margin: 16px 0 8px; }
+.ul-you { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: rgba(80, 200, 120, .08); border: 1px solid rgba(80, 200, 120, .25); }
+.ul-you.warn { background: rgba(240, 160, 60, .08); border-color: rgba(240, 160, 60, .3); }
+.ul-comp { border: 1px solid var(--frame); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+.ul-comp summary { cursor: pointer; }
+.ul-comp .list { margin-top: 8px; }
+.ul-slot.have { box-shadow: inset 3px 0 0 var(--green); }
+.ul-steps, .ul-avoid { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.ul-avoid li::marker { color: var(--red); }
+.ul-mech { margin-top: 14px; }
+.ul-mech summary { cursor: pointer; }
+.ul-mech-row { display: grid; grid-template-columns: minmax(160px, 220px) 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--frame); font-size: 13px; }
+.ul-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.tag.warn { color: var(--orange); }
