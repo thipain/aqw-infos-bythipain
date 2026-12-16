@@ -7,7 +7,27 @@ Nada é enviado ao servidor e a senha nunca passa pelo app.
 > Aviso: os Termos da Artix (6.2) proíbem software que colete dados do jogo.
 > A escuta passiva não é visível ao servidor, mas o uso é por sua conta.
 
-## Instalação (uma vez por PC)
+## Instalador completo (recomendado para quem só quer usar)
+Rode **`AQW-Infos-Setup-<versão>.exe`**. Ele pede administrador (por causa do Npcap) e:
+1. copia o app para `Arquivos de Programas\AQW Infos`;
+2. baixa um Python 3.11 só do app (em `AQW Infos\python`, não mexe em outro Python do PC);
+3. instala as dependências (versões travadas em `installer\requirements-lock.txt`);
+4. baixa o Npcap e abre o instalador dele já com "WinPcap API-compatible" ligado e **sem** a restrição a
+   administradores (é só clicar em Instalar). Se o Npcap já estiver instalado, pula.
+
+Cria atalho no Menu Iniciar (e na Área de Trabalho, se marcar). Precisa de internet durante a instalação.
+Os dados continuam em `Documentos\AQW Infos` e não são apagados ao desinstalar.
+
+Para gerar o instalador (precisa do Inno Setup 6: `winget install JRSoftware.InnoSetup`):
+
+```powershell
+powershell -File installer\build_installer.ps1 -Version 1.0.0
+```
+
+Sai em `release\AQW-Infos-Setup-1.0.0.exe`. Ao trocar a versão do Python ou do Npcap em
+`installer\AQWInfos.iss`, atualize também o SHA-256 do arquivo (o download é conferido por ele).
+
+## Instalação manual pelo código (uma vez por PC)
 1. Instale o Python 3.10 ou mais novo: https://www.python.org/downloads/ (marque "Add python.exe to PATH").
 2. Instale o Npcap: https://npcap.com (deixe marcado "WinPcap API-compatible mode" e **desmarcado**
    "Restrict Npcap driver's access to Administrators only", assim o app não precisa de administrador).
