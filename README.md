@@ -47,7 +47,19 @@ script do Skua). Para gerar o .exe de novo: `powershell -File build.ps1`.
 ### Telas
 - **Destaques, Itens, Conquistas**: o que a captura encontrou; conquistas que faltam (lista da wiki).
 - **Reputação**: rank de cada facção (chega no login, junto do inventário).
-- **Histórico**: diferença entre duas capturas (itens, quantidades, classes, reputação, gold).
+- **Histórico**: diferença entre duas capturas (itens, quantidades, classes, reputação, gold) e
+  **Evolução do personagem**: gráficos por dia de gold, itens, classes e facções no rank 10, reputação e AC
+  (passe o mouse para ver o valor do dia; "Ver tabela" mostra os números).
+- **Personagens**: todas as contas capturadas lado a lado, busca de um item em todas elas (inventário,
+  banco e casa) e os materiais do objetivo fixado em cada personagem, somados.
+- **Combate**: medidor de dano da luta atual (DPS, maior golpe, críticos, erros, dano recebido, cura),
+  últimas lutas, dano médio por classe (guardado em `combat_sessions.json`), vida do grupo e do Ultra boss.
+  Avisos na tela, no overlay e com som: Counter Attack ("PARE de atacar"), HP baixo e os momentos de cada
+  Ultra (marcas de HP e tempo da luta) definidos em `alerts` no `ultra_guide.json`. Matar o boss de um Ultra
+  semanal marca a weekly sozinha.
+- **Forge**: os enhancements de arma, elmo e capa da Forge com o efeito, a quest que libera, o que ela pede
+  (nível, rank de Blacksmithing, quest anterior, itens) comparado com o que você tem, e quais já estão
+  liberados (marcados sozinhos ao entregar a quest com a captura ligada, ou à mão).
 - **Farm ao vivo**: kills, gold, XP, class points, reputação, drops e quests por hora; progresso das
   quests aceitas, chance de drop observada (~1 a cada N kills) e aviso de item no limite.
   - **Objetivo fixado**: no Planejador, "Fixar como objetivo do farm" mostra aqui quanto falta de cada
@@ -64,6 +76,7 @@ script do Skua). Para gerar o .exe de novo: `powershell -File build.ps1`.
   quanto falta de cada um ("Quase lá" a partir de 80%).
 - **Dailies**: checklist com reset à meia-noite de Nova York (horário do servidor). Botão para escolher
   as quests da Daily Quest Board; com a captura ligada, a daily é marcada sozinha ao entregar a quest.
+  "Adicionar semanais dos Ultras" põe na lista os Ultras semanais do guia, com o /join.
 - **Busca rápida** (`Ctrl+K`): seus itens, telas, planejar um item ou buscar na wiki de qualquer lugar.
 - **Ultras**: lista dos Ultra bosses (semanais, disponíveis, sazonais e antigos). Ao clicar num ultra:
   /join, nível, HP, requisito, comps recomendadas com as classes que você já tem marcadas, passo a
@@ -88,6 +101,11 @@ script do Skua). Para gerar o .exe de novo: `powershell -File build.ps1`.
 - **Topo (HUD)**: nível, XP, gold, AC e quantos itens há no inventário (clique para abrir a Limpeza).
   Durante a captura ao vivo, item vendido, descartado ou levado ao banco sai da lista na hora.
 - **Wiki**: busca e leitura da AQW Wiki dentro do app, com tradução.
+- **Captura → Diagnóstico**: confere Npcap, permissão, placas de rede (e loopback), se o jogo está conectado,
+  se a captura está recebendo mensagens e a pasta de dados, com o que fazer em cada problema.
+  "Procurar atualização" olha a última release no GitHub e baixa o instalador novo.
+- **Card da build** (Destaques, ao lado do visual): imagem com classe, equipamentos, enhancements, bônus
+  somados e seu DPS médio com a classe, para baixar em PNG ou copiar.
 
 O log de debug (`--debug`) não grava e-mail nem IP da conta.
 

@@ -58,8 +58,17 @@
     .overlay-root { animation: overlay-in .2s ease-out; }
     @keyframes overlay-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
     
+    .ov-alert { padding: 7px 9px; border-radius: 7px; margin-bottom: 6px; font-weight: 700; font-size: 12.5px; display: flex; gap: 6px; align-items: center;
+      border: 1px solid color-mix(in srgb, var(--orange) 60%, var(--line)); background: color-mix(in srgb, var(--orange) 18%, var(--card)); }
+    .ov-alert.danger { border-color: var(--red); background: color-mix(in srgb, var(--red) 30%, var(--card)); animation: ov-pulse .9s ease-in-out infinite; }
+    .ov-alert.info { border-color: var(--line); background: var(--card-2); }
+    .ov-alert .left { margin-left: auto; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+    @keyframes ov-pulse { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 35%, transparent); } }
+    .boss-bar { height: 8px; background: var(--bg-2); border: 1px solid var(--frame); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+    .boss-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s ease; }
+
     /* Reduz motion */
-    @media (prefers-reduced-motion: reduce) { .overlay-root { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .overlay-root, .ov-alert.danger { animation: none; } }
   </style>
 </head>
 <body>
@@ -68,6 +77,21 @@
     <span class="overlay-title">AQW Infos</span>
     <button class="overlay-close" id="overlay-close" title="Fechar overlay (Alt+O no app principal)">×</button>
   </header>
+
+  <!-- Avisos de combate (Ultras) -->
+  <div id="ov-alerts" aria-live="assertive"></div>
+
+  <!-- Combate -->
+  <section class="overlay-section" id="sec-combat" hidden>
+    <div class="overlay-section-title">Combate</div>
+    <div class="stat-row"><span class="stat-label" id="ov-c-target">—</span><span class="stat-value" id="ov-c-time">0:00</span></div>
+    <div class="stat-row"><span class="stat-label">DPS</span><span class="stat-value" id="ov-c-dps">0</span></div>
+    <div class="stat-row"><span class="stat-label">Maior golpe · crít.</span><span class="stat-value" id="ov-c-max">0</span></div>
+    <div id="ov-boss" hidden>
+      <div class="stat-row" style="margin-top:4px"><span class="stat-label" id="ov-boss-name">Boss</span><span class="stat-value" id="ov-boss-pct">100%</span></div>
+      <div class="boss-bar"><span id="ov-boss-bar" style="width:100%"></span></div>
+    </div>
+  </section>
 
   <!-- Farm Stats -->
   <section class="overlay-section" id="sec-farm" hidden>
@@ -115,7 +139,23 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fmtTime = (s) => { const m = Math.floor(s/60), h = Math.floor(m/60); return h ? `${h}:${String(m%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}` : `${m}:${String(s%60).padStart(2,'0')}`; };
 
 let pollTimer = null;
-let config = { show_farm: true, show_goal: true, show_progress: true, show_quests: true };
+let config = { show_farm: true, show_goal: true, show_progress: true, show_quests: true, show_combat: true, alert_sound: true };
+const seenAlerts = new Set();
+let audioCtx = null;
+function beep() {
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime;
+    [988, 740, 988].forEach((f, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain(), at = t + i * 0.16;
+      o.type = "square"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.12, at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+      o.connect(g).connect(audioCtx.destination); o.start(at); o.stop(at + 0.15);
+    });
+  } catch { /* sem áudio */ }
+}
 
 async function loadConfig() {
   try {
@@ -134,15 +174,42 @@ function applyConfig() {
 }
 
 async function poll() {
+  let fast = false;
   try {
     const r = await fetch("/api/overlay/data");
     const data = await r.json();
     render(data);
+    fast = !!(data.combat?.fight?.active || data.combat?.alerts?.length);  // lutando: 1 s, senão 2 s
   } catch {}
-  pollTimer = setTimeout(poll, 2000); // 2s polling leve
+  pollTimer = setTimeout(poll, fast ? 1000 : 2000);
+}
+
+function renderCombat(c) {
+  const alerts = c?.alerts || [];
+  $("#ov-alerts").innerHTML = config.show_combat === false ? "" : alerts.map((a) => `
+    <div class="ov-alert ${esc(a.level)}"><span>${a.level === "danger" ? "⚠" : "!"}</span><span>${esc(a.text)}</span><span class="left">${Math.ceil(a.left)}s</span></div>`).join("");
+  for (const a of alerts) {
+    if (seenAlerts.has(a.id)) continue;
+    seenAlerts.add(a.id);
+    if (a.level === "danger" && config.show_combat !== false && config.alert_sound !== false) beep();
+  }
+  const f = c?.fight, b = c?.boss;
+  if (config.show_combat === false || (!f && !b)) { $("#sec-combat").hidden = true; return; }
+  $("#sec-combat").hidden = false;
+  $("#ov-c-target").textContent = f ? `${f.target || "—"}${f.active ? "" : " (última)"}` : "—";
+  $("#ov-c-time").textContent = f ? fmtTime(Math.round(f.sec || 0)) : "0:00";
+  $("#ov-c-dps").textContent = f ? fmt(f.dps) : "0";
+  $("#ov-c-max").textContent = f ? `${fmt(f.maxHit)} · ${f.critPct ?? 0}%` : "0";
+  $("#ov-boss").hidden = !b;
+  if (b) {
+    $("#ov-boss-name").textContent = b.name;
+    $("#ov-boss-pct").textContent = `${b.pct.toLocaleString("pt-BR")}%`;
+    $("#ov-boss-bar").style.width = `${Math.max(0, Math.min(100, b.pct))}%`;
+  }
 }
 
 function render(data) {
+  renderCombat(data.combat);
   const farm = data.farm || {};
   const goal = data.goal;
   const progress = data.progress || {};

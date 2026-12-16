@@ -5,6 +5,7 @@
     "wiki": "http://aqwwiki.wikidot.com/",
     "aqwg": "https://sites.google.com/view/aqwg-net/ultra-bosses"
   },
+  "alertsHelp": "Avisos de luta (overlay e aba Combate). Tipos: msg (fala do boss, match = regex), aura (aura aplicada; target self/boss/any), hp (abaixo de pct% do HP, ou de abs+lead de HP), timer (after segundos depois do primeiro golpe no boss ou nos monsters). Counter Attack e HP baixo já são avisados para qualquer monstro.",
   "status": {
     "weekly": {"label": "Semanal", "desc": "Recompensa da quest reinicia toda sexta"},
     "available": {"label": "Disponível", "desc": "Pode fazer quando quiser"},
@@ -15,6 +16,9 @@
   "bosses": [
     {
       "id": "nulgath", "name": "Ultra Nulgath", "boss": "Nulgath the Archfiend",
+      "alerts": [
+        {"on": "msg", "match": "power of the Abyss", "text": "Taunt 2: taunte agora (Abyssal Charge)", "level": "danger", "sec": 5},
+        {"on": "timer", "monsters": ["Overfiend Blade"], "after": 35, "text": "Overfiend Blade há 35s: matem antes dos 45s (nuke)", "level": "danger", "sec": 8}],
       "join": "ultranulgath", "minLevel": 80, "hp": "10.000.000 (Overfiend Blade: 1.000.000)",
       "status": "available", "statusNote": "O botão no Event Hub tem ícone sazonal, mas o /join e a Inn at the Edge of Time levam até ele.",
       "req": "Quest de Nulgath (Nulgath's Quests)", "reward": "Sin of the Abyss, Roentgenium of Nulgath",
@@ -63,6 +67,16 @@
     },
     {
       "id": "drakath", "name": "Champion Drakath", "boss": "Champion Drakath",
+      "alerts": [
+        {"on": "hp", "abs": 18000000, "lead": 300000, "text": "Taunt: Chaorruption na marca de 18M", "level": "danger", "sec": 6},
+        {"on": "hp", "abs": 16000000, "lead": 300000, "text": "Taunt: Chaorruption na marca de 16M", "level": "danger", "sec": 6},
+        {"on": "hp", "abs": 14000000, "lead": 300000, "text": "Taunt: Chaorruption na marca de 14M", "level": "danger", "sec": 6},
+        {"on": "hp", "abs": 12000000, "lead": 300000, "text": "Taunt: Chaorruption na marca de 12M", "level": "danger", "sec": 6},
+        {"on": "hp", "abs": 8000000, "lead": 300000, "text": "Taunt: Chaos Blast na marca de 8M", "level": "danger", "sec": 6},
+        {"on": "hp", "abs": 6000000, "lead": 300000, "text": "Taunt: Chaos Blast na marca de 6M", "level": "danger", "sec": 6},
+        {"on": "hp", "abs": 4000000, "lead": 300000, "text": "Taunt: Chaos Blast na marca de 4M", "level": "danger", "sec": 6},
+        {"on": "hp", "abs": 10000000, "lead": 0, "text": "10M: Unleashed Chaos (esquiva e Crippled)", "level": "warn", "sec": 6},
+        {"on": "hp", "abs": 2000000, "lead": 0, "text": "Meteoro: 20s com +750% de dano, matem agora!", "level": "danger", "sec": 10}],
       "join": "championdrakath", "minLevel": 80, "hp": "20.000.000",
       "status": "weekly", "req": "Quest \"The Final Showdown!\"", "reward": "Classe Chaos Avenger, Empowered Chaos Avenger's Greatsword",
       "difficulty": 4, "confidence": "comunidade",
@@ -158,6 +172,8 @@
     },
     {
       "id": "drago", "name": "Ultra Drago", "boss": "King Drago",
+      "alerts": [
+        {"on": "timer", "monsters": ["Bowmaster Algie", "Executioner Dene", "King Drago"], "after": 140, "text": "Judgement Day em ~20s (160s de luta): acelerem", "level": "danger", "sec": 10}],
       "join": "ultradrago", "minLevel": 80, "hp": "Bowmaster e Executioner antes; o Drago só toma dano depois",
       "status": "weekly", "req": "Quest \"Mahapadma\" (Astravia Judgement)", "reward": "Prince Darkon's Poleaxe",
       "difficulty": 4, "confidence": "comunidade",
@@ -196,6 +212,10 @@
     },
     {
       "id": "darkon", "name": "Ultra Darkon", "boss": "Darkon the Conductor",
+      "alerts": [
+        {"on": "hp", "pct": 72, "text": "Recitative aos 70%: crítico alto e Seed Planted", "level": "warn", "sec": 6},
+        {"on": "hp", "pct": 22, "text": "Aria aos 20%: ele cura até 90% e ganha muito dano", "level": "warn", "sec": 6},
+        {"on": "timer", "after": 240, "text": "4 min de luta: End of the World aos 4m30s", "level": "danger", "sec": 10}],
       "join": "ultradarkon", "minLevel": 90, "hp": "22.222.222",
       "status": "weekly", "req": "Quest \"The World\"", "reward": "Darkon's Debris 2",
       "difficulty": 5, "confidence": "wiki",
@@ -263,6 +283,10 @@
     },
     {
       "id": "gramiel", "name": "Ultra Gramiel", "boss": "Gramiel the Graceful",
+      "alerts": [
+        {"on": "hp", "pct": 72, "text": "Aos 70%: Celestial Vanquish, invulnerável 5s", "level": "warn", "sec": 6},
+        {"on": "hp", "pct": 42, "text": "Aos 40%: Celestial Vanquish, invulnerável 5s", "level": "warn", "sec": 6},
+        {"on": "hp", "pct": 12, "text": "Aos 10%: Celestial Vanquish, invulnerável 5s", "level": "warn", "sec": 6}],
       "join": "ultragramiel", "minLevel": 80, "hp": "7.500.000",
       "status": "available", "req": "Hub do Ultra Gramiel (Lae's Quests)", "reward": "Quest \"Resuscitated Hope\"",
       "difficulty": 5, "confidence": "wiki",
@@ -325,6 +349,8 @@
     },
     {
       "id": "warden", "name": "Ultra Warden", "boss": "Ultra Warden",
+      "alerts": [
+        {"on": "hp", "pct": 31, "text": "Berserk aos 30%: ataque a cada 1s (Enrage do LR perto de 450k)", "level": "danger", "sec": 8}],
       "join": "ultrawarden", "minLevel": 61, "hp": "1.500.000",
       "status": "available", "req": "Quests de Sir Cole na Inn at the Edge of Time (/timeinn)", "reward": "Parte do Exalted Apotheosis",
       "difficulty": 3, "confidence": "comunidade",

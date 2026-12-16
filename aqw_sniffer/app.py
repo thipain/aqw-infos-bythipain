@@ -25,11 +25,14 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .analysis import (BOOST_LABELS, CLASS_RANKS, SLOT_LABELS, analyze, best_gear, class_rank, diff,
-                       faction_list, normalize, owned, parse_boosts)
+                       faction_list, normalize, owned, parse_boosts, slot_of)
 from .badges import CHARPAGE_TTL, charpage_cache, charpage_image, fetch_badges, fetch_charpage
 from .bank_import import BankImporter, default_exports_dir
+from .characters import Characters
 from .collector import Collector
+from . import diagnostics
 from .discard import check_inventory
+from .forge import Forge
 from . import classes as class_guide
 from . import ultras as ultra_guide
 from .planner import Planner, norm_name
@@ -210,7 +213,7 @@ SEARCH_COMMANDS = [
 WEB_DIR = Path(__file__).parent / "web"
 HOST, PORT = "127.0.0.1", 8765
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.1.0"  # igual à tag da release no GitHub (v2.1.0); o instalador usa a mesma
 # Repositório "dono/nome" no GitHub para procurar atualização (vazio = não procura).
 UPDATE_REPO = "thipain/aqw-infos-bythipain"
 
@@ -278,6 +281,42 @@ class Dailies:
             self.rev += 1
             return hit["name"]
 
+    def mark_boss(self, monster: str) -> str | None:
+        """Marca o item com aquele boss (os semanais dos Ultras) quando ele morre com a captura ligada."""
+        key = norm_name(monster)
+        if not key:
+            return None
+        with self.lock:
+            doc = self.read()
+            hit = next((i for i in doc.get("items", []) if i.get("boss") and norm_name(str(i["boss"])) == key), None)
+            if not hit:
+                return None
+            hit["doneAt"] = int(time.time() * 1000)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.rev += 1
+            return hit["name"]
+
+    def add_ultra_weeklies(self, guide: dict) -> list[str]:
+        """Põe na lista, como semanais, os Ultras de recompensa semanal do guia que ainda não estão lá."""
+        with self.lock:
+            doc = self.read()
+            items = doc.setdefault("items", [])
+            have = {norm_name(str(i.get("name") or "")) for i in items}
+            added = []
+            for n, b in enumerate(guide.get("bosses") or []):
+                if b.get("status") != "weekly" or norm_name(b.get("name") or "") in have:
+                    continue
+                items.append({"id": f"u{int(time.time() * 1000):x}{n}", "name": b["name"], "slug": None, "quest": None,
+                              "note": f"/join {b['join']}" if b.get("join") else "", "freq": "weekly",
+                              "boss": b.get("boss") or b["name"], "doneAt": None})
+                added.append(b["name"])
+            if added:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+                self.rev += 1
+            return added
+
 
 FARM_KEYS = ("gold", "exp", "cp", "rep", "dmgall")
 
@@ -296,6 +335,10 @@ class CaptureSession:
         self.dailies = dailies or Dailies(out_dir / "dailies.json")
         self.history_file = out_dir / "farm_sessions.json"
         self.on_farm_saved = None  # chamado com o resumo da sessão de farm guardada
+        self.on_quest_done = None  # chamado com (personagem, nome da quest) ao entregar uma quest
+        self.combat_file = out_dir / "combat_sessions.json"
+        self.traffic: dict = {}   # mensagens do jogo vistas nesta captura (para o diagnóstico)
+        self.started_at: float | None = None
         self._gear_cache: tuple[tuple, list[dict]] | None = None
         self.lock = threading.RLock()
         self.events: deque[dict] = deque(maxlen=200)
@@ -326,6 +369,8 @@ class CaptureSession:
 
     def _handle(self, msg) -> None:
         with self.lock:
+            self.traffic[msg.direction] = self.traffic.get(msg.direction, 0) + 1
+            self.traffic["last"] = time.time()
             if self.collector:
                 self.collector.handle(msg)
 
@@ -340,8 +385,12 @@ class CaptureSession:
             self.error = None
             self.clients = []
             self.events.clear()
+            self.traffic = {}
+            self.started_at = time.time()
             self.collector = Collector(self.out_dir, on_event=self._event)
             self.collector.farm.on_quest_done = self._quest_done
+            self.collector.combat.load_rules(ultra_guide.load_guide(self.out_dir.parent))
+            self.collector.combat.on_boss_kill = self._boss_kill
             if debug:
                 self.collector.enable_debug_log()
         try:
@@ -362,6 +411,56 @@ class CaptureSession:
         marked = self.dailies.mark_done(name)
         if marked:
             self._event(f"Daily marcada como feita: {marked}")
+        if self.on_quest_done:
+            try:
+                self.on_quest_done(self.collector.character if self.collector else None, name)
+            except Exception:
+                pass
+
+    def _boss_kill(self, monster: str) -> None:
+        self._event(f"Boss derrotado: {monster}")
+        marked = self.dailies.mark_boss(monster)
+        if marked:
+            self._event(f"Semanal marcada como feita: {marked}")
+
+    # ---------- combate ----------
+    def combat(self) -> dict:
+        with self.lock:
+            col = self.collector
+            if not col:
+                return {"current": None, "fights": [], "byClass": [], "party": [], "alerts": [], "deaths": 0,
+                        "running": self.running}
+            return {**col.combat.summary(), "running": self.running}
+
+    def combat_reset(self) -> None:
+        with self.lock:
+            if self.collector:
+                self._save_combat()
+                self.collector.combat.reset()
+
+    def read_combat_history(self) -> list[dict]:
+        try:
+            data = json.loads(self.combat_file.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def _save_combat(self) -> None:
+        """Guarda as lutas da sessão (por classe) para comparar o DPS entre sessões."""
+        col = self.collector
+        if not col:
+            return
+        fights = [f for f in col.combat.session_record() if f.get("damage")]
+        if not fights:
+            return
+        entry = {"character": col.character, "date": datetime.now().isoformat(timespec="seconds"),
+                 "fights": [{k: f.get(k) for k in ("class", "target", "sec", "damage", "dps", "maxHit", "critPct",
+                                                    "missPct", "taken", "deaths")} for f in fights]}
+        hist = self.read_combat_history()[-99:] + [entry]
+        try:
+            self.combat_file.write_text(json.dumps(hist, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError:
+            pass
 
     # ---------- histórico de sessões de farm ----------
     def read_history(self) -> list[dict]:
@@ -401,6 +500,10 @@ class CaptureSession:
             self.sniffer = None
             try:
                 self._save_farm_session()
+            except Exception:
+                pass
+            try:
+                self._save_combat()
             except Exception:
                 pass
         if sniffer:
@@ -1229,6 +1332,7 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
         DEFAULTS = {
             "enabled": False, "x": 50, "y": 50, "width": 320, "opacity": 0.9,
             "show_farm": True, "show_goal": True, "show_progress": True, "show_quests": True,
+            "show_combat": True, "alert_sound": True,
             "click_through": True,  # o clique passa para o jogo, a menos que segure Alt
         }
 
@@ -1293,7 +1397,16 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
             },
             "goal": _goal_with_progress(goal_manager.get()),
             "progress": progress,
+            "combat": _overlay_combat(),
         }
+
+    def _overlay_combat() -> dict:
+        c = _combat_with_tests()
+        cur = c.get("current") or (c.get("fights") or [None])[0]
+        return {"fight": {k: cur.get(k) for k in ("active", "sec", "dps", "damage", "targetDps", "maxHit", "critPct",
+                                                   "target", "class", "deaths")} if cur else None,
+                "alerts": c.get("alerts") or [], "boss": c.get("boss"),
+                "party": [p for p in c.get("party") or []][:6]}
 
     @app.get("/")
     def index():
@@ -1559,12 +1672,16 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
             *({"keys": " / ".join([c["trigger"], *c["aliases"]]), "action": c["label"]} for c in SEARCH_COMMANDS),
         ]}
 
+    update_cache: dict = {"at": 0.0, "data": None}
+
     @app.get("/api/update/check")
-    def check_update():
-        """Procura versão nova no GitHub Releases (só leitura; nada é baixado)."""
+    def check_update(force: bool = False):
+        """Procura versão nova no GitHub Releases (só leitura; nada é baixado). Guarda a resposta por 1 hora."""
         info = {"current": APP_VERSION, "latest": None, "has_update": False}
         if not UPDATE_REPO:
             return {**info, "error": "Repositório de atualização não configurado"}
+        if not force and update_cache["data"] and time.time() - update_cache["at"] < 3600:
+            return update_cache["data"]
         try:
             import urllib.request
             req = urllib.request.Request(f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest",
@@ -1574,9 +1691,218 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
         except Exception as e:
             return {**info, "error": str(e)}
         latest = str(data.get("tag_name") or "").lstrip("vV")
-        return {**info, "latest": latest, "has_update": _version_tuple(latest) > _version_tuple(APP_VERSION),
-                "url": data.get("html_url", ""), "notes": (data.get("body") or "")[:500],
-                "published_at": data.get("published_at", "")}
+        # O instalador (.exe) anexado à release: o botão baixa direto, sem passar pela página.
+        assets = [a for a in data.get("assets") or [] if str(a.get("name", "")).lower().endswith(".exe")]
+        out = {**info, "latest": latest, "has_update": _version_tuple(latest) > _version_tuple(APP_VERSION),
+               "url": data.get("html_url", ""), "notes": (data.get("body") or "")[:1500],
+               "published_at": data.get("published_at", ""),
+               "installer": {"name": assets[0]["name"], "url": assets[0].get("browser_download_url"),
+                             "size": assets[0].get("size")} if assets else None}
+        update_cache.update(at=time.time(), data=out)
+        return out
+
+    @app.post("/api/open-url")
+    def open_url(body: dict):
+        """Abre um link no navegador do Windows (a janela do app não abre links externos).
+        Só aceita o GitHub do app e a wiki, para nenhuma página conseguir abrir outra coisa."""
+        url = str(body.get("url") or "")
+        allowed = (f"https://github.com/{UPDATE_REPO}/", "https://aqwwiki.wikidot.com/", "http://aqwwiki.wikidot.com/",
+                   "https://npcap.com/")
+        if not url.startswith(allowed):
+            raise HTTPException(400, "Link não permitido")
+        webbrowser.open(url)
+        return {"ok": True}
+
+    # ============================================================
+    # Combate: medidor de dano, avisos dos Ultras, grupo
+    # ============================================================
+    test_alerts: list[dict] = []
+
+    def _combat_with_tests() -> dict:
+        c = session.combat()
+        now = time.time()
+        test_alerts[:] = [a for a in test_alerts if a["until"] > now]
+        if test_alerts:
+            c = {**c, "alerts": (c.get("alerts") or []) + [{**a, "left": round(a["until"] - now, 1)} for a in test_alerts]}
+        return c
+
+    @app.get("/api/combat")
+    def combat():
+        return _combat_with_tests()
+
+    @app.post("/api/combat/reset")
+    def combat_reset():
+        session.combat_reset()
+        return session.combat()
+
+    @app.post("/api/combat/test-alert")
+    def combat_test_alert(body: dict | None = None):
+        level = (body or {}).get("level") if (body or {}).get("level") in ("info", "warn", "danger") else "danger"
+        now = time.time()
+        test_alerts.append({"id": int(now * 1000), "t": now, "until": now + 6, "level": level, "key": "test",
+                            "text": "Teste: Counter Attack, PARE de atacar!" if level == "danger" else "Teste de aviso"})
+        return {"ok": True}
+
+    @app.get("/api/combat/history")
+    def combat_history(character: str | None = None):
+        """DPS por classe somando as sessões salvas e a atual (qual classe sua bate mais)."""
+        sessions = [h for h in session.read_combat_history() if not character or h.get("character") == character]
+        live = session.combat()
+        fights = [f for h in sessions for f in h.get("fights") or []] + [
+            f for f in (live.get("fights") or []) if f.get("damage")]
+        by: dict[str, dict] = {}
+        for f in fights:
+            c = by.setdefault(f.get("class") or "?", {"class": f.get("class") or "?", "fights": 0, "sec": 0.0,
+                                                        "damage": 0, "maxHit": 0, "deaths": 0, "best": 0})
+            c["fights"] += 1
+            c["sec"] += f.get("sec") or 0
+            c["damage"] += f.get("damage") or 0
+            c["maxHit"] = max(c["maxHit"], f.get("maxHit") or 0)
+            c["deaths"] += f.get("deaths") or 0
+            c["best"] = max(c["best"], f.get("dps") or 0)
+        classes = [{**c, "sec": round(c["sec"]), "dps": round(c["damage"] / max(1, c["sec"]))}
+                   for c in by.values() if c["damage"]]
+        classes.sort(key=lambda c: -c["dps"])
+        return {"byClass": classes, "sessions": len(sessions)}
+
+    # ============================================================
+    # Seus personagens: busca, materiais e evolução
+    # ============================================================
+    chars = Characters(out_dir)
+
+    @app.get("/api/characters")
+    def characters():
+        return {"characters": chars.overview()}
+
+    @app.get("/api/characters/search")
+    def characters_search(q: str = ""):
+        return chars.search(q[:100])
+
+    @app.get("/api/characters/goal")
+    def characters_goal():
+        """Materiais do objetivo fixado em cada personagem (quem tem quanto e onde)."""
+        goal = goal_manager.get()
+        if not goal:
+            return {"active": False}
+        names = [m.get("name") for m in goal.get("materials") or [] if m.get("name")]
+        counts = chars.counts(names)
+        mats = []
+        for m in goal.get("materials") or []:
+            per = counts.get(m.get("name"), {})
+            total = sum(v["total"] for v in per.values())
+            mats.append({"name": m.get("name"), "need": max(1, _int(m.get("need"), 1)), "total": total,
+                         "characters": [{"character": c, **v} for c, v in sorted(per.items())]})
+        return {"active": True, "name": goal.get("name"), "materials": mats,
+                "characters": [c["character"] for c in chars.overview()]}
+
+    @app.get("/api/timeline")
+    def timeline(character: str):
+        return chars.timeline(character)
+
+    # ============================================================
+    # Forge: enhancements, quest que libera e o que falta
+    # ============================================================
+    forge = Forge(wiki, out_dir)
+
+    @app.get("/api/forge")
+    def forge_status(path: str | None = None):
+        try:
+            data = _load(path)
+        except HTTPException:
+            data = {"sections": {}}
+        character = data.get("character")
+        prof = _profile(character, data)
+        owned_counts = _count_owned(data)
+        bs = next((f["rank"] for f in faction_list(prof["factions"]) if f["name"].lower() == "blacksmithing"), None)
+        if bs is None and prof["factions"]:
+            bs = 0  # tem a lista de facções e Blacksmithing não está nela: rank 0
+        ranks: dict[str, int] = {}
+        for sec in ("inventory", "bank"):
+            for it in data.get("sections", {}).get(sec, []):
+                if it.get("sType") == "Class" and owned(it, sec):
+                    k = (it.get("sName") or "").lower().strip()
+                    ranks[k] = max(ranks.get(k, 0), class_rank(int(it.get("iQty") or 0)))
+        return forge.status(character, owned_counts, (prof["player"] or {}).get("level"), bs, class_ranks=ranks)
+
+    @app.put("/api/forge")
+    def forge_mark(body: dict):
+        character, quest = str(body.get("character") or ""), str(body.get("quest") or "")
+        if not character or not quest:
+            raise HTTPException(400, "Informe character e quest")
+        forge.set_unlocked(character, quest, bool(body.get("done")))
+        return {"ok": True}
+
+    session.on_quest_done = lambda character, name: forge.quest_done(character, name)
+
+    # ============================================================
+    # Semanais dos Ultras na lista de Dailies
+    # ============================================================
+    @app.post("/api/dailies/ultras")
+    def dailies_add_ultras():
+        added = dailies.add_ultra_weeklies(ultra_guide.load_guide(out_dir.parent))
+        return {"added": added, **dailies.read()}
+
+    # ============================================================
+    # Diagnóstico da captura
+    # ============================================================
+    @app.get("/api/diagnostics")
+    def run_diagnostics():
+        st = session.status()
+        ports = None
+        if session.sniffer is not None:
+            ports = set(getattr(session.sniffer, "ports", set()) or set()) or None
+        try:
+            pages = wiki.store.count()
+        except Exception:
+            pages = None
+        return diagnostics.run(st, dict(session.traffic), session.started_at, out_dir, pages,
+                               npcap_admin_only(), is_admin(), ports, APP_VERSION)
+
+    # ============================================================
+    # Card da build (imagem para compartilhar)
+    # ============================================================
+    @app.get("/api/build-card")
+    def build_card(path: str | None = None):
+        data = _load(path)
+        character = data.get("character")
+        prof = _profile(character, data)
+        inv = [it for it in data.get("sections", {}).get("inventory", []) if owned(it, "inventory")]
+        worn = {}
+        for it in inv:
+            if it.get("bEquip"):
+                slot = slot_of(normalize(it, "inventory"))
+                if slot:
+                    worn[slot] = it
+        if not path and session.collector is not None:
+            with session.lock:
+                for slot, it in session.collector.equipped_now().items():
+                    base = next((x for x in inv if x.get("ItemID") == it.get("ItemID")), None)
+                    worn[slot] = {**(base or {}), **it}
+        order = ["Class", "Weapon", "Armor", "Helm", "Cape", "Pet", "Misc"]
+        slots = []
+        for slot in order + [s for s in worn if s not in order]:
+            it = worn.get(slot)
+            if not it:
+                continue
+            n = normalize(it, "inventory")
+            slots.append({"slot": slot, "label": SLOT_LABELS.get(slot, slot), "name": n["name"],
+                          "boosts": [{"label": b["label"], "pct": b["pct"]} for b in n["boosts"]],
+                          "enh": class_guide.enh_name(it.get("EnhPatternID")) if it.get("EnhPatternID") else None,
+                          "enhLevel": it.get("EnhLvl"), "special": bool(it.get("ProcID")),
+                          "rarity": n["rarityName"], "ac": n["ac"],
+                          "rank": class_rank(int(it.get("iQty") or 0)) if slot == "Class" else None})
+        cls = next((s for s in slots if s["slot"] == "Class"), None)
+        best = None
+        if cls:
+            hist = combat_history(character)
+            best = next((c for c in hist["byClass"] if c["class"] == cls["name"]), None)
+        totals: dict[str, int] = {}
+        for s in slots:
+            for b in s["boosts"]:
+                totals[b["label"]] = totals.get(b["label"], 0) + b["pct"]
+        return {"character": character, "level": (prof["player"] or {}).get("level"), "slots": slots,
+                "class": cls, "boostTotals": [{"label": k, "pct": v} for k, v in sorted(totals.items(), key=lambda x: -x[1])],
+                "dps": best, "capturedAt": data.get("captured_at")}
 
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     app.state.session = session
