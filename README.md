@@ -8,7 +8,7 @@ Nada é enviado ao servidor e a senha nunca passa pelo app.
 > A escuta passiva não é visível ao servidor, mas o uso é por sua conta.
 
 ## Instalador completo (recomendado para quem só quer usar)
-Rode **`AQW-Infos-Setup-<versão>.exe`**. Ele pede administrador (por causa do Npcap) e:
+Baixe o **`AQW-Infos-Setup-<versão>.exe`** em [Releases](https://github.com/thipain/aqw-infos-bythipain/releases/latest) e rode. Ele pede administrador (por causa do Npcap) e:
 1. copia o app para `Arquivos de Programas\AQW Infos`;
 2. baixa um Python 3.11 só do app (em `AQW Infos\python`, não mexe em outro Python do PC);
 3. instala as dependências (versões travadas em `installer\requirements-lock.txt`);
