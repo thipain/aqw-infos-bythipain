@@ -76,10 +76,18 @@
         <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
         <span>Histórico</span>
       </button>
+      <button class="nav-item" data-tab="characters">
+        <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>
+        <span>Personagens</span>
+      </button>
       <span class="nav-label">Farm</span>
       <button class="nav-item" data-tab="farm">
         <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
         <span>Farm ao vivo</span><span id="farm-dot" class="dot"></span>
+      </button>
+      <button class="nav-item" data-tab="combat">
+        <svg viewBox="0 0 24 24"><path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/></svg>
+        <span>Combate</span><span id="combat-dot" class="dot"></span>
       </button>
       <button class="nav-item" data-tab="goal">
         <svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2Zm0 18c-4.4 0-8-3.6-8-8s3.6-8 8-8 8 3.6 8 8-3.6 8-8 8Z"/><path d="M10 8h4v8h-4Zm0-6h4v4h-4Z"/></svg>
@@ -104,6 +112,10 @@
       <button class="nav-item" data-tab="gear">
         <svg viewBox="0 0 24 24"><path d="m14.5 4 5.5 5.5-9 9L5.5 13l9-9ZM4 20l3-3"/></svg>
         <span>Equipamento</span>
+      </button>
+      <button class="nav-item" data-tab="forge">
+        <svg viewBox="0 0 24 24"><path d="M4 10h11l5-3v3l-3 3H9l-2 3H5l1-3H4v-3ZM9 16v4M14 16v4M7 20h9"/></svg>
+        <span>Forge</span>
       </button>
       <button class="nav-item" data-tab="cleanup">
         <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
@@ -167,7 +179,8 @@
               <ul id="char-set" class="char-set"></ul>
               <p class="muted char-foot">Visual do CharPage público (o set salvo no último logout).
                 <button class="link-btn" id="char-refresh">Atualizar</button>
-                <a class="link-btn" id="char-download" hidden>Baixar imagem</a></p>
+                <a class="link-btn" id="char-download" hidden>Baixar imagem</a>
+                <button class="link-btn" id="build-card-btn">Card da build</button></p>
             </div>
           </article>
           <div class="stats" id="stats"></div>
@@ -266,6 +279,70 @@
           </div>
         </div>
         <div id="hist-out" class="hist-out"></div>
+        <article class="card" style="margin-top:16px">
+          <header><h3>Evolução do personagem</h3><span class="hint" id="tl-hint">Uma marca por dia com captura</span></header>
+          <div class="tl-tools">
+            <label class="field"><span>Personagem</span><select id="tl-char"></select></label>
+            <button class="btn btn-sm" id="tl-table" type="button">Ver tabela</button>
+          </div>
+          <div id="tl-out" class="tl-grid"></div>
+        </article>
+      </section>
+
+      <!-- PERSONAGENS -->
+      <section id="tab-characters" class="panel">
+        <div id="chars-cards" class="chars-cards"></div>
+        <article class="card" style="margin-top:16px">
+          <header><h3>Procurar em todos os personagens</h3><span class="hint">Inventário, banco e casa de cada conta capturada</span></header>
+          <input id="chars-q" type="search" class="chars-q" placeholder="Nome do item (ex.: Voucher, Nulgath, Dark Crystal Shard)" autocomplete="off">
+          <div id="chars-results" class="list chars-results"></div>
+        </article>
+        <article class="card" style="margin-top:16px">
+          <header><h3>Materiais do objetivo em cada personagem</h3><span class="hint">Para saber quem tem o quê antes de farmar</span></header>
+          <div id="chars-goal"></div>
+        </article>
+      </section>
+
+      <!-- COMBATE -->
+      <section id="tab-combat" class="panel">
+        <div id="combat-alerts" class="combat-alerts" aria-live="assertive"></div>
+        <div class="stats" id="combat-stats"></div>
+        <div class="grid">
+          <article class="card">
+            <header><h3>Luta atual</h3><span class="hint" id="combat-target">Ataque um monstro com a captura ligada</span></header>
+            <div id="combat-current"></div>
+            <div class="combat-tools">
+              <button class="btn btn-sm" id="combat-reset" type="button">Zerar medidor</button>
+              <button class="btn btn-sm" id="combat-test" type="button">Testar aviso</button>
+            </div>
+          </article>
+          <article class="card">
+            <header><h3>Ultra boss</h3><span class="hint" id="combat-boss-hint">Avisos do Guia dos Ultras</span></header>
+            <div id="combat-boss"></div>
+          </article>
+          <article class="card">
+            <header><h3>Grupo</h3><span class="hint">Vida de quem está no mapa com você</span></header>
+            <div id="combat-party" class="list"></div>
+          </article>
+          <article class="card">
+            <header><h3>Dano por classe</h3><span class="hint">Média das suas lutas salvas e desta sessão</span></header>
+            <div id="combat-classes"></div>
+          </article>
+          <article class="card wide">
+            <header><h3>Últimas lutas</h3><span class="hint">Uma luta termina depois de 8 s sem dano</span></header>
+            <div id="combat-log"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- FORGE -->
+      <section id="tab-forge" class="panel">
+        <div class="stats" id="forge-stats"></div>
+        <div class="card forge-filter">
+          <label class="toggle"><input type="checkbox" id="forge-hide-done"> Esconder os já liberados</label>
+          <span class="muted small" id="forge-note">Com a captura ligada, o enhancement é marcado sozinho quando você entrega a quest dele.</span>
+        </div>
+        <div id="forge-out"></div>
       </section>
 
       <!-- FARM AO VIVO -->
@@ -426,6 +503,7 @@
           </form>
           <div class="daily-tools">
             <button class="btn btn-sm" id="daily-board" type="button">Escolher da Daily Quest Board</button>
+            <button class="btn btn-sm" id="daily-ultras" type="button">Adicionar semanais dos Ultras</button>
             <span class="muted small">Com a captura ligada, a daily é marcada sozinha quando você entrega a quest.</span>
           </div>
           <div id="daily-picker" hidden></div>
@@ -585,6 +663,15 @@
       <!-- CAPTURA -->
       <section id="tab-capture" class="panel">
         <div class="grid">
+          <article class="card wide" id="diag-card">
+            <header><h3>Diagnóstico</h3><span class="hint" id="diag-hint">Confere Npcap, rede, jogo e captura</span></header>
+            <div id="diag-out" class="diag-list"><div class="none muted">Clique em <b>Verificar</b>.</div></div>
+            <div class="combat-tools">
+              <button class="btn btn-sm btn-accent" id="diag-run" type="button">Verificar</button>
+              <button class="btn btn-sm" id="update-run" type="button">Procurar atualização</button>
+              <span class="muted small" id="update-line"></span>
+            </div>
+          </article>
           <article class="card">
             <header><h3>Passo a passo</h3><span class="hint">Funciona com Launcher oficial, Ruffle, Skua, Grimoire...</span></header>
             <ol class="steps" id="steps"></ol>
@@ -615,6 +702,8 @@
                 <label class="toggle"><input type="checkbox" id="ov-show-goal" checked> Objetivo ativo</label>
                 <label class="toggle"><input type="checkbox" id="ov-show-progress" checked> Próximo rank da classe</label>
                 <label class="toggle"><input type="checkbox" id="ov-show-quests" checked> Quests ativas (top 5)</label>
+                <label class="toggle"><input type="checkbox" id="ov-show-combat" checked> Combate (DPS e avisos dos Ultras)</label>
+                <label class="toggle"><input type="checkbox" id="ov-alert-sound" checked> Som nos avisos de perigo</label>
               </div>
             </article>
             <article class="card">
@@ -656,5 +745,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/features.js"></script>
 <script src="/static/extras.js"></script>
+<script src="/static/more.js"></script>
 </body>
 </html>

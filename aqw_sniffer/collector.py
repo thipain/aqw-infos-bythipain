@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .analysis import slot_of
+from .combat import CombatTracker
 from .farm import FarmTracker
 from .protocol import Message, is_sensitive
 
@@ -79,6 +80,7 @@ class Collector:
         self.farm.on_rep = self._add_rep
         self.farm.on_exp = self._add_exp
         self.farm.on_level = self._level_up
+        self.combat = CombatTracker(lambda: (self.uid, self.character), lambda: self.farm.current_class)
         self.started_at = datetime.now()
         self._debug_file = None
 
@@ -107,6 +109,11 @@ class Collector:
         self.cmds_seen[f"{msg.direction}:{msg.cmd}"] += 1
         self._debug(msg)
         if msg.direction != "in":
+            if msg.cmd == "gar" and msg.kind == "xt" and isinstance(msg.data, list):
+                try:
+                    self.combat.attack(msg.data)  # seu pedido de ataque: começa/estende a luta
+                except Exception:
+                    pass
             return
         self._detect_character(msg)
         if msg.kind != "json" or not isinstance(msg.data, dict):
@@ -118,6 +125,10 @@ class Collector:
             self.farm.handle(msg.cmd, o)
         except Exception:
             pass  # o painel de farm nunca derruba a captura
+        try:
+            self.combat.handle(msg.cmd, o)
+        except Exception:
+            pass  # nem o medidor de dano
         if msg.cmd in ("equipItem", "unequipItem"):
             self._equip(msg.cmd, o)
         if msg.cmd in REMOVE_CMDS or msg.cmd in MOVE_CMDS or msg.cmd == "bankSwapInv":

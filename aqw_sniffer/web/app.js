@@ -28,7 +28,10 @@ const PAGES = {
   items: ["Itens", "Inventário, banco e casa num lugar só"],
   badges: ["Conquistas", "Badges públicas do CharPage e as que faltam"],
   reputation: ["Reputação", "Rank de cada facção e quanto falta"],
-  history: ["Histórico", "O que mudou entre duas capturas"],
+  history: ["Histórico", "O que mudou entre duas capturas e a evolução no tempo"],
+  characters: ["Personagens", "Todas as suas contas: busca de itens e materiais somados"],
+  combat: ["Combate", "Medidor de dano, avisos dos Ultras e vida do grupo"],
+  forge: ["Forge", "Enhancements da Forge: o que você já liberou e o que falta"],
   farm: ["Farm ao vivo", "Kills, drops, gold e XP por hora enquanto você joga"],
   goal: ["Objetivo Único", "Seu alvo principal: progresso, materiais e tempo estimado"],
   planner: ["Planejador de farm", "O que falta para você conseguir um item"],
@@ -1669,6 +1672,8 @@ function applyOverlayConfig(cfg) {
     showGoal: $("#ov-show-goal"),
     showProgress: $("#ov-show-progress"),
     showQuests: $("#ov-show-quests"),
+    showCombat: $("#ov-show-combat"),
+    alertSound: $("#ov-alert-sound"),
     opacity: $("#ov-opacity"),
     width: $("#ov-width"),
     clickthrough: $("#ov-clickthrough"),
@@ -1679,6 +1684,8 @@ function applyOverlayConfig(cfg) {
   if (els.showGoal) els.showGoal.checked = cfg.show_goal !== false;
   if (els.showProgress) els.showProgress.checked = cfg.show_progress !== false;
   if (els.showQuests) els.showQuests.checked = cfg.show_quests !== false;
+  if (els.showCombat) els.showCombat.checked = cfg.show_combat !== false;
+  if (els.alertSound) els.alertSound.checked = cfg.alert_sound !== false;
   if (els.opacity) els.opacity.value = cfg.opacity ?? 0.9;
   if (els.width) els.width.value = cfg.width ?? 320;
   if (els.clickthrough) els.clickthrough.checked = cfg.click_through !== false;
@@ -1720,6 +1727,8 @@ function initOverlayControls() {
     showGoal: $("#ov-show-goal"),
     showProgress: $("#ov-show-progress"),
     showQuests: $("#ov-show-quests"),
+    showCombat: $("#ov-show-combat"),
+    alertSound: $("#ov-alert-sound"),
     opacity: $("#ov-opacity"),
     width: $("#ov-width"),
     clickthrough: $("#ov-clickthrough"),
@@ -1729,7 +1738,7 @@ function initOverlayControls() {
   if (!els.enabled) return; // não estamos na aba captura
 
   // Checkboxes
-  ["enabled", "showFarm", "showGoal", "showProgress", "showQuests", "clickthrough"].forEach(key => {
+  ["enabled", "showFarm", "showGoal", "showProgress", "showQuests", "showCombat", "alertSound", "clickthrough"].forEach(key => {
     const el = els[key];
     if (el) el.addEventListener("change", async () => {
       const map = {
@@ -1738,6 +1747,8 @@ function initOverlayControls() {
         showGoal: "show_goal",
         showProgress: "show_progress",
         showQuests: "show_quests",
+        showCombat: "show_combat",
+        alertSound: "alert_sound",
         clickthrough: "click_through",
       };
       if (key === "enabled") {
@@ -2049,24 +2060,35 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* --- Auto-update Check --- */
-async function checkForUpdates() {
+// manual=true: botão "Procurar atualização" (mostra o resultado mesmo sem versão nova e ignora o "pular").
+async function checkForUpdates(manual = false) {
   try {
-    const data = await api("/api/update/check");
-    if (data.has_update) {
+    const data = await api(`/api/update/check${manual ? "?force=true" : ""}`);
+    const skipped = (() => { try { return localStorage.getItem("skipVersion"); } catch { return null; } })();
+    if (data.has_update && (manual || skipped !== data.latest)) {
+      const size = data.installer?.size ? ` (${(data.installer.size / 1048576).toFixed(0)} MB)` : "";
       const html = `
         <div class="wiki-tip" style="max-height:70vh;overflow:auto">
-          <b>🎉 Atualização disponível!</b>
-          <p>Versão atual: <b>${esc(data.current)}</b> → Nova: <b>${esc(data.latest)}</b></p>
-          <p class="muted small">${esc(data.notes)}</p>
-          <div style="margin-top:12px;display:flex;gap:8px">
-            <button class="btn btn-accent" id="update-open">Ver no GitHub</button>
+          <b>Atualização disponível</b>
+          <p>Versão atual: <b>${esc(data.current)}</b> → nova: <b>${esc(data.latest)}</b></p>
+          <pre class="update-notes">${esc(data.notes)}</pre>
+          <p class="muted small">O instalador novo instala por cima: suas capturas, dailies e objetivo ficam em Documentos e não são apagados.</p>
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            ${data.installer?.url ? `<button class="btn btn-accent" id="update-dl">Baixar instalador${size}</button>` : ""}
+            <button class="btn" id="update-open">Ver no GitHub</button>
+            <button class="btn" id="update-skip">Pular esta versão</button>
             <button class="btn" data-close-modal>Depois</button>
           </div>
         </div>
       `;
       const box = openModal(html);
-      box.querySelector("#update-open")?.addEventListener("click", () => {
-        if (/^https:\/\/github\.com\//.test(data.url || "")) window.open(data.url, "_blank");
+      const open = (url) => api("/api/open-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) })
+        .catch(() => window.open(url, "_blank"));
+      box.querySelector("#update-dl")?.addEventListener("click", () => { open(data.installer.url); closeModal(); });
+      box.querySelector("#update-open")?.addEventListener("click", () => open(data.url));
+      box.querySelector("#update-skip")?.addEventListener("click", () => {
+        try { localStorage.setItem("skipVersion", data.latest); } catch { /* sem storage */ }
+        closeModal();
       });
     }
     return data;
