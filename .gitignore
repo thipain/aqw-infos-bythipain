@@ -9,3 +9,4 @@ wiki-pack/work.db*
 wiki-pack/*.tmp.db
 wiki-pack/crawl.log
 release/
+installer/redist/

@@ -4,3 +4,4 @@
 *.cs  text eol=crlf
 *.xz  binary
 *.ico binary
+*.iss text eol=crlf
