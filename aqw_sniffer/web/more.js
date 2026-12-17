@@ -176,8 +176,7 @@ document.addEventListener("focusout", () => vizTip.hide());
 const charsView = { timer: null };
 
 async function renderCharacters() {
-  const [ov, goal] = await Promise.all([api("/api/characters").catch(() => ({ characters: [] })),
-                                         api("/api/characters/goal").catch(() => ({ active: false }))]);
+  const ov = await api("/api/characters").catch(() => ({ characters: [] }));
   const list = ov.characters || [];
   $("#chars-cards").innerHTML = list.length ? list.map((c) => `
     <article class="card char-mini">
@@ -191,21 +190,6 @@ async function renderCharacters() {
       </div>
     </article>`).join("") : `<div class="empty"><p>Nenhuma captura ainda. Entre no jogo com a captura ligada em cada personagem.</p></div>`;
 
-  if (!goal.active) {
-    $("#chars-goal").innerHTML = `<div class="none muted">Fixe um objetivo na aba <a href="#" data-goto="goal">Objetivo</a> para ver os materiais dele em cada personagem.</div>`;
-  } else {
-    const names = goal.characters || [];
-    $("#chars-goal").innerHTML = `<p class="muted small">Objetivo: <b>${esc(goal.name)}</b></p>
-      <div class="table-wrap"><table class="data-table"><thead><tr><th>Material</th><th class="num">Precisa</th>
-        ${names.map((n) => `<th class="num">${esc(n)}</th>`).join("")}<th class="num">Somado</th></tr></thead>
-      <tbody>${goal.materials.map((m) => {
-        const per = Object.fromEntries(m.characters.map((c) => [c.character, c]));
-        return `<tr><td>${esc(m.name)}</td><td class="num">${fmt(m.need)}</td>
-          ${names.map((n) => { const c = per[n]; return `<td class="num" title="${c ? `inventário ${fmt(c.inventory)} · banco ${fmt(c.bank)} · casa ${fmt(c.house)}` : ""}">${c ? fmt(c.total) : "—"}</td>`; }).join("")}
-          <td class="num"><b>${fmt(m.total)}</b> ${m.total >= m.need ? `<span class="tag equip">✓ dá</span>` : ""}</td></tr>`;
-      }).join("")}</tbody></table></div>
-      <p class="muted small">Itens não passam de um personagem para outro sozinhos: use o banco compartilhado só onde o jogo permite.</p>`;
-  }
   if ($("#chars-q").value.trim()) searchCharacters();
 }
 

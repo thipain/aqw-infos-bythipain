@@ -46,11 +46,6 @@
     .quest-mini-bar { height: 4px; background: var(--card-2); border-radius: 2px; margin-top: 3px; overflow: hidden; }
     .quest-mini-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--orange), var(--accent-2)); border-radius: 2px; transition: width .3s ease; }
     
-    .goal-mini { padding: 6px 8px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, var(--card-2)), var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--frame)); border-radius: 8px; }
-    .goal-mini-name { font-weight: 600; font-size: 12px; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .goal-mini-bar { height: 6px; background: var(--bg-2); border: 1px solid var(--frame); border-radius: 3px; overflow: hidden; margin: 4px 0; }
-    .goal-mini-bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 2px; transition: width .3s ease; }
-    .goal-mini-pct { font-size: 11px; color: var(--muted); text-align: right; }
     
     .overlay-hint { font-size: 10px; color: var(--muted); text-align: center; margin-top: 8px; opacity: 0.7; }
     
@@ -118,15 +113,6 @@
     <div id="ov-quests" class="quest-list"></div>
   </section>
 
-  <!-- Objetivo -->
-  <section class="overlay-section" id="sec-goal" hidden>
-    <div class="overlay-section-title">Objetivo</div>
-    <div class="goal-mini">
-      <div class="goal-mini-name" id="ov-goal-name">—</div>
-      <div class="goal-mini-bar"><span id="ov-goal-progress" style="width:0%"></span></div>
-      <div class="goal-mini-pct" id="ov-goal-pct">0%</div>
-    </div>
-  </section>
 
   <p class="overlay-hint">Segure <kbd>Alt</kbd> para clicar • Arraste para mover</p>
 </div>
@@ -168,7 +154,6 @@ async function loadConfig() {
 
 function applyConfig() {
   $("#sec-farm").hidden = !config.show_farm;
-  $("#sec-goal").hidden = !config.show_goal;
   $("#sec-quests").hidden = !config.show_quests;
   // progresso de classe sempre mostra se farm ativo
 }
@@ -211,7 +196,6 @@ function renderCombat(c) {
 function render(data) {
   renderCombat(data.combat);
   const farm = data.farm || {};
-  const goal = data.goal;
   const progress = data.progress || {};
 
   // Farm stats
@@ -257,19 +241,6 @@ function render(data) {
     $("#sec-quests").hidden = true;
   }
 
-  // Objetivo
-  if (config.show_goal && goal?.active && goal?.materials?.length) {
-    $("#sec-goal").hidden = false;
-    const mats = goal.materials;
-    let totalNeed = 0, totalHave = 0;
-    mats.forEach(m => { const need = Number(m.need)||1; const have = Math.min(Number(m.have)||0, need); totalNeed+=need; totalHave+=have; });
-    const pct = totalNeed > 0 ? Math.round((totalHave/totalNeed)*100) : 0;
-    $("#ov-goal-name").textContent = goal.name;
-    $("#ov-goal-progress").style.width = `${pct}%`;
-    $("#ov-goal-pct").textContent = `${pct}%`;
-  } else {
-    $("#sec-goal").hidden = true;
-  }
 }
 
 // Fechar overlay

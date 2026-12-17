@@ -78,16 +78,41 @@ def fetch_charpage(character: str, out_dir: Path, force: bool = False) -> dict:
     return data
 
 
+BADGES_TTL = 60 * 60  # badge nova no jogo aparece no máximo 1h depois, sem precisar clicar em Atualizar
+
+
+def _image_file(url: str | None) -> str:
+    return (url or "").rsplit("/", 1)[-1].lower()
+
+
+def missing_badges(mine: list[dict], catalog: list[dict]) -> list[dict]:
+    """Conquistas da wiki que o personagem não tem.
+
+    O nome nem sempre é igual nos dois lados (CharPage "Ctrl Alt Delete" x wiki "Ctrl+Alt+Del",
+    "Very Important Player" x "V I P"), mas a imagem é a mesma: confere pelo nome OU pela imagem.
+    """
+    from .planner import norm_name
+    names = {norm_name(b.get("title") or "") for b in mine}
+    images = {_image_file(b.get("image")) for b in mine} - {""}
+    return [b for b in catalog
+            if norm_name(b.get("title") or "") not in names and _image_file(b.get("image")) not in images]
+
+
 def fetch_badges(character: str, out_dir: Path, force: bool = False) -> dict:
     cache = _cache_path(out_dir, character)
-    if cache.exists() and not force:
+    if cache.exists() and not force and time.time() - cache.stat().st_mtime < BADGES_TTL:
         return json.loads(cache.read_text(encoding="utf-8"))
 
-    page = _get(CHARPAGE.format(name=urllib.parse.quote(character))).decode("utf-8", "replace")
-    m = re.search(r"ccid\s*=\s*(\d+)", page)
-    if not m:
-        raise LookupError(f"Personagem '{character}' não encontrado no CharPage")
-    raw = json.loads(_get(BADGES.format(ccid=m.group(1))))
+    try:
+        page = _get(CHARPAGE.format(name=urllib.parse.quote(character))).decode("utf-8", "replace")
+        m = re.search(r"ccid\s*=\s*(\d+)", page)
+        if not m:
+            raise LookupError(f"Personagem '{character}' não encontrado no CharPage")
+        raw = json.loads(_get(BADGES.format(ccid=m.group(1))))
+    except OSError:
+        if cache.exists() and not force:  # sem internet: fica com a lista que já tinha
+            return json.loads(cache.read_text(encoding="utf-8"))
+        raise
 
     badges = [
         {
