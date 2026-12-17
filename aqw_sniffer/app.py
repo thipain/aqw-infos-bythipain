@@ -211,7 +211,7 @@ SEARCH_COMMANDS = [
 WEB_DIR = Path(__file__).parent / "web"
 HOST, PORT = "127.0.0.1", 8765
 
-APP_VERSION = "2.1.0"  # igual à tag da release no GitHub (v2.1.0); o instalador usa a mesma
+APP_VERSION = "2.1.1"  # igual à tag da release no GitHub (v2.1.1); o instalador usa a mesma
 # Repositório "dono/nome" no GitHub para procurar atualização (vazio = não procura).
 UPDATE_REPO = "thipain/aqw-infos-bythipain"
 
