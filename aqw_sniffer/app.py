@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .analysis import (BOOST_LABELS, CLASS_RANKS, SLOT_LABELS, analyze, best_gear, class_rank, diff,
                        faction_list, normalize, owned, parse_boosts, slot_of)
-from .badges import CHARPAGE_TTL, charpage_cache, charpage_image, fetch_badges, fetch_charpage
+from .badges import CHARPAGE_TTL, charpage_cache, charpage_image, fetch_badges, fetch_charpage, missing_badges
 from .bank_import import BankImporter, default_exports_dir
 from .characters import Characters
 from .collector import Collector
@@ -186,14 +186,12 @@ ONBOARDING_STEPS = [
     {"id": "aqw-open", "title": "AQW aberto?", "text": "Abra o AQW (qualquer cliente: launcher oficial, Ruffle/Aquastar, Skua, Grimoire) e entre no personagem.\n\nO inventário é capturado no LOGIN. Se já estava logado, faça relog.", "check": "aqw"},
     {"id": "capture", "title": "Iniciar captura", "text": "Vou iniciar a captura agora. Abra o Inventário, o Banco e a Casa no jogo.\n\nDepois clique em 'Próximo' para parar e salvar.", "action": "start_capture"},
     {"id": "skua", "title": "Banco via Skua (opcional)", "text": "Desde o cliente 5.0 o banco vem por HTTPS e a escuta não lê.\n\nNo Skua: carregue e rode o script <b>AQWInfos_ExportarBanco.cs</b> (ele fica em Documentos\\AQW Infos). O app importa automaticamente.", "check": "skua"},
-    {"id": "goal", "title": "Escolha um objetivo (opcional)", "text": "Digite o nome de um item, classe ou arma que você quer farmar.\n\nExemplos: <i>Legion Revenant</i>, <i>Vampire Lord</i>, <i>Nulgath items</i>, <i>Rank 10 Evil</i>.\n\nIsso ativa o <b>Modo Objetivo Único</b>: o app filtra tudo e mostra só o que importa pra esse alvo.", "input": "goal"},
-    {"id": "done", "title": "Pronto!", "text": "Tudo configurado. O app vai:\n• Monitorar farm ao vivo (gold, XP, drops, quests)\n• Avisar quando quest ficar pronta / material no limite\n• Mostrar tempo estimado pro seu objetivo\n• Proteger itens do seu plano na Limpeza\n\nBoa farm!"},
+    {"id": "done", "title": "Pronto!", "text": "Tudo configurado. O app vai:\n• Monitorar farm ao vivo (gold, XP, drops, quests)\n• Avisar quando quest ficar pronta / material no limite\n• Proteger itens do seu plano na Limpeza\n\nBoa farm!"},
 ]
 
 # Comandos de busca rápida (!comando)
 SEARCH_COMMANDS = [
     {"trigger": "!farm", "aliases": ["!f"], "label": "Farm ao vivo", "desc": "Abre a aba Farm com estatísticas da sessão atual", "action": "tab:farm"},
-    {"trigger": "!goal", "aliases": ["!g"], "label": "Objetivo Único", "desc": "Abre o Objetivo Único (ex.: !goal Legion Revenant)", "action": "tab:goal", "needs_query": True},
     {"trigger": "!plan", "aliases": ["!p"], "label": "Planejar item", "desc": "Abre o Planejador com o termo (ex.: !plan Legion Revenant)", "action": "tab:planner", "needs_query": True},
     {"trigger": "!clean", "aliases": ["!c"], "label": "Limpeza", "desc": "Abre a aba Limpeza (inventário + banco)", "action": "tab:cleanup"},
     {"trigger": "!daily", "aliases": ["!d"], "label": "Dailies", "desc": "Abre a aba Dailies com checklist do dia", "action": "tab:dailies"},
@@ -948,8 +946,7 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
             raise HTTPException(404, str(e))
         except Exception as e:
             raise HTTPException(502, f"Não consegui montar a lista: {e}")
-        have = {norm_name(b.get("title") or "") for b in mine.get("badges", [])}
-        missing = [b for b in catalog if norm_name(b["title"]) not in have]
+        missing = missing_badges(mine.get("badges", []), catalog)
         return {"total": len(catalog), "have": len(catalog) - len(missing), "missing": missing}
 
     @app.get("/api/badges/howto")
@@ -1620,27 +1617,6 @@ def create_app(out_dir: Path, debug: bool = False) -> FastAPI:
                                 for r in groups.get("caution", [])[:30]],
             },
         }
-
-    MONTHS_PT = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto",
-                 "Setembro", "Outubro", "Novembro", "Dezembro"]
-
-    @app.get("/api/seasonal/calendar")
-    def get_seasonal_calendar():
-        """Próximos 12 meses com os eventos que costumam acontecer em cada um (lista de eventos da wiki)."""
-        job = wiki.events_status()
-        events = job.get("events") or []
-        now = datetime.now()
-        calendar = []
-        for i in range(12):
-            year, month = now.year + (now.month - 1 + i) // 12, (now.month - 1 + i) % 12 + 1
-            month_events = [{"name": ev.get("name"), "slug": ev.get("slug"), "date": ev.get("date", ""),
-                             "occasion": ev.get("occasion", ""),
-                             # um mês só = data certa; vários meses = o evento varia
-                             "confidence": "high" if len(ev.get("months") or []) == 1 else "medium"}
-                            for ev in events if month in (ev.get("months") or [])]
-            calendar.append({"month": f"{year}-{month:02d}", "label": f"{MONTHS_PT[month - 1]}/{year}",
-                             "events": month_events, "is_current": i == 0})
-        return {"calendar": calendar, "running": bool(job.get("running")), "loaded": bool(events)}
 
     @app.get("/api/wiki/history")
     def get_wiki_history():
